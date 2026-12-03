@@ -42,8 +42,8 @@ class PanelFormula extends JPanel {
     private final PanelVariables variables;
     private final Map<String, Selector> selectores = new LinkedHashMap<>();
     private final JTabbedPane pestanas = new JTabbedPane();
-    private final JTextArea resumen = new JTextArea();
-    private final JScrollPane resumenScroll = new JScrollPane(resumen);
+    /** Texto original del resultado (no se muestra; la vista usa tablas). Sirve a las pruebas. */
+    private String textoResultado = "";
     private final JSplitPane division;
 
     PanelFormula(Herramienta herramienta, PanelVariables variables) {
@@ -52,14 +52,9 @@ class PanelFormula extends JPanel {
         this.variables = variables;
         setBackground(VentanaInicio.FONDO);
 
-        resumen.setEditable(false);
-        resumen.setLineWrap(true);
-        resumen.setWrapStyleWord(true);
-        resumen.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
-        resumen.setMargin(new Insets(12, 14, 12, 14));
-        resumen.setText("Elige los datos a la izquierda y pulsa Calcular.");
-        resumen.setForeground(VentanaInicio.TEXTO_SUAVE);
-        pestanas.addTab("Resumen", resumenScroll);
+        JLabel indicacion = new JLabel("Elige los datos a la izquierda y pulsa Calcular.", javax.swing.SwingConstants.CENTER);
+        indicacion.setForeground(VentanaInicio.TEXTO_SUAVE);
+        pestanas.addTab("Resultados", indicacion);
 
         JPanel derecha = new JPanel(new BorderLayout());
         derecha.setBackground(VentanaInicio.FONDO);
@@ -170,41 +165,41 @@ class PanelFormula extends JPanel {
     /** Resuelve los datos elegidos, calcula y muestra el resultado a la derecha. */
     void calcular() {
         while (pestanas.getTabCount() > 0) pestanas.removeTabAt(0);
-        pestanas.addTab("Resumen", resumenScroll);
         Map<String, Object> valores = new LinkedHashMap<>();
         try {
             for (Herramienta.Param p : herramienta.params) valores.put(p.clave(), selectores.get(p.clave()).resolver());
             Herramienta.Salida s = herramienta.calculo.calcular(new Herramienta.Entradas(valores));
-            resumen.setForeground(VentanaInicio.TEXTO);
-            resumen.setText(s.texto() + "\n\n--- Datos usados ---\n" + datosUsados());
+            List<TablaResultado.Fila> filas = new ArrayList<>(TablaResultado.convertir(s.texto()));
+            filas.add(new TablaResultado.Fila("Datos usados", "", true));
+            StringBuilder usados = new StringBuilder();
+            for (Herramienta.Param p : herramienta.params) {
+                String d = selectores.get(p.clave()).descripcion();
+                if (d.isBlank()) continue;
+                filas.add(new TablaResultado.Fila(p.etiqueta(), d, false));
+                usados.append("• ").append(p.etiqueta()).append(": ").append(d).append('\n');
+            }
+            textoResultado = s.texto() + "\n\n--- Datos usados ---\n" + usados.toString().trim();
+            // Si la fórmula ya trae su propia tabla de resultados, esa va primero y esta queda como «Resumen».
+            pestanas.addTab(s.resultadoEnTabla() ? "Resumen" : "Resultados", TablaResultado.crear(filas, false));
             for (Herramienta.Pestana p : s.pestanas()) pestanas.addTab(p.titulo(), p.contenido());
             if (s.resultadoEnTabla() && pestanas.getTabCount() > 1) {
-                // El resultado principal (tabla) va primero y queda seleccionado; el resumen queda como pestaña aparte.
                 java.awt.Component principal = pestanas.getComponentAt(1);
                 String titulo = pestanas.getTitleAt(1);
                 pestanas.removeTabAt(1);
                 pestanas.insertTab(titulo, null, principal, null, 0);
             }
-            pestanas.setSelectedIndex(0);
         } catch (Exception ex) {
-            resumen.setForeground(VentanaInicio.COLOR_ERROR);
-            resumen.setText("No se pudo calcular:\n" + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
-            pestanas.setSelectedIndex(0);
+            String motivo = ex.getMessage() == null ? ex.toString() : ex.getMessage();
+            textoResultado = "No se pudo calcular:\n" + motivo;
+            pestanas.addTab("Resultados", TablaResultado.crear(List.of(
+                    new TablaResultado.Fila("No se pudo calcular", "", true),
+                    new TablaResultado.Fila("Motivo", motivo, false)), true));
         }
-        resumen.setCaretPosition(0);
-    }
-
-    private String datosUsados() {
-        StringBuilder sb = new StringBuilder();
-        for (Herramienta.Param p : herramienta.params) {
-            String d = selectores.get(p.clave()).descripcion();
-            if (!d.isBlank()) sb.append("• ").append(p.etiqueta()).append(": ").append(d).append('\n');
-        }
-        return sb.toString().trim();
+        pestanas.setSelectedIndex(0);
     }
 
     String getTextoResultado() {
-        return resumen.getText();
+        return textoResultado;
     }
 
     String getPestanaSeleccionada() {
