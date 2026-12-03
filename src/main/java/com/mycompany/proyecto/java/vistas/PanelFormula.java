@@ -437,18 +437,17 @@ class PanelFormula extends JPanel {
         }
 
         private void crearColumna() {
-            JTextField nombre = new JTextField(p.etiqueta());
-            JTextArea datos = new JTextArea(5, 24);
-            datos.setLineWrap(true);
-            Object[] campos = {"Nombre de la columna:", nombre, "Valores (separados por coma, espacio o línea):", new JScrollPane(datos)};
-            int r = JOptionPane.showConfirmDialog(PanelFormula.this, campos, "Nueva tabla para «" + p.etiqueta() + "»",
-                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-            if (r != JOptionPane.OK_OPTION) return;
+            DialogoNuevaColumna.Clase clase = switch (p.tipo()) {
+                case SERIE_TEXTO -> DialogoNuevaColumna.Clase.TEXTO;
+                case SERIE_PROB -> DialogoNuevaColumna.Clase.PROBABILIDAD;
+                default -> DialogoNuevaColumna.Clase.NUMERO;
+            };
+            DialogoNuevaColumna.Resultado r = new DialogoNuevaColumna(PanelFormula.this,
+                    "Nueva tabla para «" + p.etiqueta() + "»", p.etiqueta(), clase).mostrar();
+            if (r == null) return;
             List<List<String>> filas = new ArrayList<>();
-            String encabezado = nombre.getText().isBlank() ? "Datos" : nombre.getText().trim();
-            filas.add(new ArrayList<>(List.of(encabezado)));
-            String separador = p.tipo() == Herramienta.Tipo.SERIE_TEXTO ? "[,;\\n]+" : "[,;\\t\\s\\n]+";
-            for (String v : datos.getText().trim().split(separador)) if (!v.isBlank()) filas.add(new ArrayList<>(List.of(v.trim())));
+            filas.add(new ArrayList<>(List.of(r.nombre())));
+            for (String v : r.valores()) filas.add(new ArrayList<>(List.of(v)));
             String tabla = variables.nombreTablaLibre();
             variables.agregarTabla(new ExtractorVariables.TablaVariable(tabla, filas));
             refrescar();
