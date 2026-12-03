@@ -18,6 +18,8 @@ import javax.swing.BorderFactory;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
+import javax.swing.SwingUtilities;
+import javax.swing.JDialog;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
@@ -42,6 +44,7 @@ class PanelFormula extends JPanel {
     private final PanelVariables variables;
     private final Map<String, Selector> selectores = new LinkedHashMap<>();
     private final Map<String, List<JComponent>> componentesDe = new LinkedHashMap<>();
+    private JDialog dialogoFormulas;
     private final JTabbedPane pestanas = new JTabbedPane();
     /** Texto original del resultado (no se muestra; la vista usa tablas). Sirve a las pruebas. */
     private String textoResultado = "";
@@ -108,6 +111,14 @@ class PanelFormula extends JPanel {
         desc.setForeground(VentanaInicio.TEXTO_SUAVE);
         g.insets = new Insets(0, 0, 10, 0);
         contenido.add(desc, g);
+
+        JButton verFormulas = new JButton("Ver fórmulas");
+        verFormulas.setToolTipText("Fórmulas que usa esta herramienta y cómo trata cada dato");
+        verFormulas.addActionListener(e -> verFormulas());
+        g.gridy++;
+        g.fill = GridBagConstraints.NONE;
+        contenido.add(verFormulas, g);
+        g.fill = GridBagConstraints.HORIZONTAL;
         g.gridy++;
         contenido.add(UiUtil.subtitulo("Datos de la fórmula"), g);
 
@@ -165,6 +176,19 @@ class PanelFormula extends JPanel {
         izquierda.add(UiUtil.scrollVertical(contenido), BorderLayout.CENTER);
         izquierda.setMinimumSize(new Dimension(280, 160));
         return izquierda;
+    }
+
+    /** Abre (o trae al frente) el JDialog con las fórmulas de esta herramienta. */
+    void verFormulas() {
+        if (dialogoFormulas == null || !dialogoFormulas.isDisplayable()) {
+            dialogoFormulas = DialogoFormulas.crear(SwingUtilities.getWindowAncestor(this), herramienta);
+        }
+        dialogoFormulas.setVisible(true);
+        dialogoFormulas.toFront();
+    }
+
+    JDialog getDialogoFormulas() {
+        return dialogoFormulas;
     }
 
     /** ¿El dato se pide con las opciones elegidas ahora? */
