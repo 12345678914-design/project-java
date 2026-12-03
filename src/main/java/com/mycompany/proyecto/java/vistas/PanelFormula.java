@@ -43,6 +43,7 @@ class PanelFormula extends JPanel {
     private final Map<String, Selector> selectores = new LinkedHashMap<>();
     private final JTabbedPane pestanas = new JTabbedPane();
     private final JTextArea resumen = new JTextArea();
+    private final JScrollPane resumenScroll = new JScrollPane(resumen);
     private final JSplitPane division;
 
     PanelFormula(Herramienta herramienta, PanelVariables variables) {
@@ -58,7 +59,7 @@ class PanelFormula extends JPanel {
         resumen.setMargin(new Insets(12, 14, 12, 14));
         resumen.setText("Elige los datos a la izquierda y pulsa Calcular.");
         resumen.setForeground(VentanaInicio.TEXTO_SUAVE);
-        pestanas.addTab("Resumen", new JScrollPane(resumen));
+        pestanas.addTab("Resumen", resumenScroll);
 
         JPanel derecha = new JPanel(new BorderLayout());
         derecha.setBackground(VentanaInicio.FONDO);
@@ -168,7 +169,8 @@ class PanelFormula extends JPanel {
 
     /** Resuelve los datos elegidos, calcula y muestra el resultado a la derecha. */
     void calcular() {
-        while (pestanas.getTabCount() > 1) pestanas.removeTabAt(1);
+        while (pestanas.getTabCount() > 0) pestanas.removeTabAt(0);
+        pestanas.addTab("Resumen", resumenScroll);
         Map<String, Object> valores = new LinkedHashMap<>();
         try {
             for (Herramienta.Param p : herramienta.params) valores.put(p.clave(), selectores.get(p.clave()).resolver());
@@ -176,6 +178,13 @@ class PanelFormula extends JPanel {
             resumen.setForeground(VentanaInicio.TEXTO);
             resumen.setText(s.texto() + "\n\n--- Datos usados ---\n" + datosUsados());
             for (Herramienta.Pestana p : s.pestanas()) pestanas.addTab(p.titulo(), p.contenido());
+            if (s.resultadoEnTabla() && pestanas.getTabCount() > 1) {
+                // El resultado principal (tabla) va primero y queda seleccionado; el resumen queda como pestaña aparte.
+                java.awt.Component principal = pestanas.getComponentAt(1);
+                String titulo = pestanas.getTitleAt(1);
+                pestanas.removeTabAt(1);
+                pestanas.insertTab(titulo, null, principal, null, 0);
+            }
             pestanas.setSelectedIndex(0);
         } catch (Exception ex) {
             resumen.setForeground(VentanaInicio.COLOR_ERROR);
@@ -196,6 +205,17 @@ class PanelFormula extends JPanel {
 
     String getTextoResultado() {
         return resumen.getText();
+    }
+
+    String getPestanaSeleccionada() {
+        return pestanas.getTitleAt(pestanas.getSelectedIndex());
+    }
+
+    /** Tabla mostrada en la pestaña indicada (null si no es una tabla) — para pruebas. */
+    javax.swing.table.TableModel getTablaDePestana(String titulo) {
+        int i = pestanas.indexOfTab(titulo);
+        if (i < 0 || !(pestanas.getComponentAt(i) instanceof JScrollPane sp) || !(sp.getViewport().getView() instanceof javax.swing.JTable t)) return null;
+        return t.getModel();
     }
 
     int getCantidadPestanas() {
@@ -316,7 +336,10 @@ class PanelFormula extends JPanel {
                 if (combo.getItemAt(i) instanceof ItemVariable iv && iv.toString().equals(s)) elegida = iv;
             }
             String texto = elegida != null ? elegida.valor() : s;
-            if (texto.isBlank()) throw new IllegalArgumentException("Falta elegir la variable para «" + p.etiqueta() + "».");
+            if (texto.isBlank()) {
+                if (p.opcional()) return null;
+                throw new IllegalArgumentException("Falta elegir la variable para «" + p.etiqueta() + "».");
+            }
             return switch (p.tipo()) {
                 case PROB -> {
                     double v = LectorExcel.parsearProbabilidad(texto);

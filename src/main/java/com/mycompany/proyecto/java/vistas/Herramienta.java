@@ -47,7 +47,11 @@ final class Herramienta {
     record Pestana(String titulo, JComponent contenido) {
     }
 
-    record Salida(String texto, List<Pestana> pestanas) {
+    /**
+     * @param resultadoEnTabla si es true, la primera pestaña es el resultado principal (una tabla)
+     *                         y se muestra primero, antes del resumen de texto.
+     */
+    record Salida(String texto, List<Pestana> pestanas, boolean resultadoEnTabla) {
     }
 
     @FunctionalInterface
@@ -112,6 +116,10 @@ final class Herramienta {
         return new Param(clave, etiqueta, Tipo.NUM, null, List.of(alias), List.of(), false);
     }
 
+    static Param numOpcional(String clave, String etiqueta, String... alias) {
+        return new Param(clave, etiqueta, Tipo.NUM, null, List.of(alias), List.of(), true);
+    }
+
     static Param entero(String clave, String etiqueta, String... alias) {
         return new Param(clave, etiqueta, Tipo.ENTERO, null, List.of(alias), List.of(), false);
     }
@@ -153,6 +161,11 @@ final class Herramienta {
     }
 
     static Salida salida(String texto, Pestana... pestanas) {
-        return new Salida(texto, List.of(pestanas));
+        return new Salida(texto, List.of(pestanas), false);
+    }
+
+    /** Salida cuyo resultado principal es la primera pestaña (tabla). */
+    static Salida salidaEnTabla(String texto, Pestana... pestanas) {
+        return new Salida(texto, List.of(pestanas), true);
     }
 }

@@ -4,9 +4,11 @@ import static com.mycompany.proyecto.java.vistas.Herramienta.bool;
 import static com.mycompany.proyecto.java.vistas.Herramienta.entero;
 import static com.mycompany.proyecto.java.vistas.Herramienta.enteroDef;
 import static com.mycompany.proyecto.java.vistas.Herramienta.num;
+import static com.mycompany.proyecto.java.vistas.Herramienta.numOpcional;
 import static com.mycompany.proyecto.java.vistas.Herramienta.opcion;
 import static com.mycompany.proyecto.java.vistas.Herramienta.prob;
 import static com.mycompany.proyecto.java.vistas.Herramienta.salida;
+import static com.mycompany.proyecto.java.vistas.Herramienta.salidaEnTabla;
 import static com.mycompany.proyecto.java.vistas.Herramienta.serie;
 import static com.mycompany.proyecto.java.vistas.Herramienta.serieProb;
 import static com.mycompany.proyecto.java.vistas.Herramienta.serieTexto;
@@ -14,6 +16,7 @@ import static com.mycompany.proyecto.java.vistas.Herramienta.series;
 import static com.mycompany.proyecto.java.vistas.Herramienta.texto;
 
 import com.mycompany.proyecto.java.logica.LectorExcel;
+import com.mycompany.proyecto.java.logica.NormalPorTipo;
 import com.mycompany.proyecto.java.logica.Tema1AnalisisDescriptivo;
 import com.mycompany.proyecto.java.logica.Tema2FrecuenciasMedidas;
 import com.mycompany.proyecto.java.logica.Tema3RegresionLineal;
@@ -280,11 +283,21 @@ final class CatalogoHerramientas {
                         num("c", "c (desde)", "c", "desde"), num("d", "d (hasta)", "d", "hasta")),
                 e -> distribucion(Unidad4Distribuciones.calcularUniformeContinua(e.num("a"), e.num("b"), e.num("c"), e.num("d")))));
         h.add(new Herramienta(U4, "Distribución normal",
-                "Valores Z y probabilidades P(X ≤ x), P(X ≥ x) y P(x1 ≤ X ≤ x2).",
+                "Probabilidad menor que x, mayor que x o entre x1 y x2, con valores Z. Resultado en tabla.",
                 List.of(num("mu", "μ (media)", "media", "μ", "mu", "promedio"),
                         num("sigma", "σ (desviación estándar)", "desviacion estandar", "desviacion", "σ", "sigma"),
-                        num("x1", "x1", "x1"), num("x2", "x2", "x2")),
-                e -> distribucion(Unidad4Distribuciones.calcularNormal(e.num("mu"), e.num("sigma"), e.num("x1"), e.num("x2")))));
+                        opcion("tipo", "Tipo de cálculo", NormalPorTipo.Tipo.MENOR.getEtiqueta(),
+                                NormalPorTipo.Tipo.MAYOR.getEtiqueta(), NormalPorTipo.Tipo.ENTRE.getEtiqueta()),
+                        num("x1", "x  (en «entre» es el límite inferior x1)", "x1", "x"),
+                        numOpcional("x2", "x2  (límite superior, solo para «entre»)", "x2")),
+                e -> {
+                    NormalPorTipo.Tipo tipo = NormalPorTipo.Tipo.desdeEtiqueta(e.texto("tipo"));
+                    Double x2 = e.tiene("x2") ? e.num("x2") : null;
+                    var r = NormalPorTipo.calcular(e.num("mu"), e.num("sigma"), tipo, e.num("x1"), x2);
+                    return salidaEnTabla(String.format("=== DISTRIBUCIÓN NORMAL (4.6) ===\n• Cálculo: %s\n• Probabilidad = %.6f (%.4f%%)",
+                            tipo.getEtiqueta(), r.probabilidad(), r.probabilidad() * 100),
+                            new Pestana("Resultados", tabla(r.tabla())), new Pestana("Gráfico", r.grafico()));
+                }));
         h.add(new Herramienta(U4, "Aproximación normal a la binomial",
                 "Corrección de continuidad (±0.5) y criterio np ≥ 5 y n(1−p) ≥ 5.",
                 List.of(entero("n", "n (ensayos)", "n", "ensayos"), prob("p", "p (probabilidad de éxito)", "p", "exito"),
