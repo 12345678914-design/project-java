@@ -199,6 +199,20 @@ class PanelVariables extends JPanel {
         panelTablas.repaint();
     }
 
+    /**
+     * Reemplaza los valores de una columna de la tabla {@code tabla} (las demás columnas no cambian).
+     * Si la tabla tiene encabezado, la fila 0 recibe {@code encabezado}. Devuelve false si no existe.
+     */
+    boolean editarColumna(String tabla, int columna, boolean conEncabezado, String encabezado, List<String> valores) {
+        for (EditorTabla ed : editoresTabla) {
+            if (ed.valor().nombre().equalsIgnoreCase(tabla)) {
+                ed.reemplazarColumna(columna, conEncabezado, encabezado, valores);
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Variables tal como las dejó el usuario. */
     List<ExtractorVariables.Variable> getVariables() {
         detenerEdicion(tablaVariables);
@@ -376,6 +390,34 @@ class PanelVariables extends JPanel {
             String[] cab = new String[n - 1];
             for (int k = 0; k < n - 1; k++) cab[k] = columna(k);
             modelo.setDataVector(filas.toArray(new Object[0][]), cab);
+        }
+
+        void reemplazarColumna(int col, boolean conEncabezado, String encabezado, List<String> valores) {
+            detenerEdicion(tabla);
+            while (modelo.getColumnCount() <= col) modelo.addColumn(columna(modelo.getColumnCount()));
+            int inicio = conEncabezado ? 1 : 0;
+            if (conEncabezado) {
+                if (modelo.getRowCount() == 0) modelo.addRow(new Object[modelo.getColumnCount()]);
+                modelo.setValueAt(encabezado, 0, col);
+            }
+            for (int i = 0; i < valores.size(); i++) {
+                int fila = inicio + i;
+                while (modelo.getRowCount() <= fila) {
+                    Object[] vacia = new Object[modelo.getColumnCount()];
+                    java.util.Arrays.fill(vacia, "");
+                    modelo.addRow(vacia);
+                }
+                modelo.setValueAt(valores.get(i), fila, col);
+            }
+            for (int fila = inicio + valores.size(); fila < modelo.getRowCount(); fila++) modelo.setValueAt("", fila, col);
+            // Quita las filas finales que quedaron vacías en todas las columnas.
+            for (int fila = modelo.getRowCount() - 1; fila >= inicio + valores.size(); fila--) {
+                boolean vacia = true;
+                for (int c = 0; c < modelo.getColumnCount(); c++) vacia &= texto(modelo.getValueAt(fila, c)).isEmpty();
+                if (!vacia) break;
+                modelo.removeRow(fila);
+            }
+            ajustarAlto(tabla, 12);
         }
 
         ExtractorVariables.TablaVariable valor() {

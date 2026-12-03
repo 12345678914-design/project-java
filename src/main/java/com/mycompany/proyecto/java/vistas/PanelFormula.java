@@ -431,6 +431,7 @@ class PanelFormula extends JPanel {
         private final Herramienta.Param p;
         private final JComboBox<Object> combo = new JComboBox<>();
         private final JPanel panel = new JPanel(new BorderLayout(6, 0));
+        private final JButton editar = new JButton("Editar");
 
         SelectorColumna(Herramienta.Param p) {
             this.p = p;
@@ -438,12 +439,20 @@ class PanelFormula extends JPanel {
             JButton nueva = new JButton("+ Nueva");
             nueva.setToolTipText("Crear una tabla nueva con estos datos");
             nueva.addActionListener(e -> crearColumna());
+            editar.setToolTipText("Editar los valores de la columna elegida (se guardan en su tabla)");
+            editar.addActionListener(e -> editarColumna());
+            combo.addActionListener(e -> editar.setEnabled(combo.getSelectedItem() instanceof ItemColumna));
+            JPanel botones = new JPanel(new java.awt.GridLayout(1, 2, 6, 0));
+            botones.setOpaque(false);
+            botones.add(editar);
+            botones.add(nueva);
             panel.setOpaque(false);
             panel.add(combo, BorderLayout.CENTER);
-            panel.add(nueva, BorderLayout.EAST);
+            panel.add(botones, BorderLayout.EAST);
             refrescar();
             ItemColumna pre = preseleccion();
             if (pre != null) combo.setSelectedItem(pre);
+            editar.setEnabled(combo.getSelectedItem() instanceof ItemColumna);
         }
 
         @Override
@@ -462,6 +471,7 @@ class PanelFormula extends JPanel {
                 ItemColumna nuevo = buscar(ic.tabla(), ic.columna());
                 if (nuevo != null) combo.setSelectedItem(nuevo);
             }
+            editar.setEnabled(combo.getSelectedItem() instanceof ItemColumna);
         }
 
         private ItemColumna buscar(String tabla, int col) {
@@ -483,12 +493,33 @@ class PanelFormula extends JPanel {
             return candidatas.size() == 1 ? candidatas.get(0) : null;
         }
 
-        private void crearColumna() {
-            DialogoNuevaColumna.Clase clase = switch (p.tipo()) {
+        private DialogoNuevaColumna.Clase clase() {
+            return switch (p.tipo()) {
                 case SERIE_TEXTO -> DialogoNuevaColumna.Clase.TEXTO;
                 case SERIE_PROB -> DialogoNuevaColumna.Clase.PROBABILIDAD;
                 default -> DialogoNuevaColumna.Clase.NUMERO;
             };
+        }
+
+        /** Abre la columna elegida con sus valores; al aceptar, se guardan en su tabla (Menú Principal). */
+        void editarColumna() {
+            if (!(combo.getSelectedItem() instanceof ItemColumna elegida)) return;
+            ItemColumna c = buscar(elegida.tabla(), elegida.columna());
+            if (c == null) {
+                refrescar();
+                return;
+            }
+            DialogoNuevaColumna.Resultado r = new DialogoNuevaColumna(PanelFormula.this,
+                    "Editar «" + c.tabla() + " › " + c.encabezado() + "»", c.encabezado(), clase(), c.datos()).mostrar();
+            if (r == null) return;
+            variables.editarColumna(c.tabla(), c.columna(), c.conEncabezado(), r.nombre(), r.valores());
+            PanelFormula.this.refrescar();
+            ItemColumna nueva = buscar(c.tabla(), c.columna());
+            if (nueva != null) combo.setSelectedItem(nueva);
+        }
+
+        private void crearColumna() {
+            DialogoNuevaColumna.Clase clase = clase();
             DialogoNuevaColumna.Resultado r = new DialogoNuevaColumna(PanelFormula.this,
                     "Nueva tabla para «" + p.etiqueta() + "»", p.etiqueta(), clase).mostrar();
             if (r == null) return;
@@ -720,7 +751,8 @@ class PanelFormula extends JPanel {
     /**
      * Columna de una tabla. Si la primera fila no tiene números (y hay más filas) se toma como encabezado.
      */
-    record ItemColumna(String tabla, int columna, String encabezado, int cantidad, boolean numerica, List<String> datos) {
+    record ItemColumna(String tabla, int columna, String encabezado, int cantidad, boolean numerica, List<String> datos,
+            boolean conEncabezado) {
         @Override
         public String toString() {
             return tabla + " › " + encabezado + " (" + cantidad + (cantidad == 1 ? " dato)" : " datos)");
@@ -746,7 +778,7 @@ class PanelFormula extends JPanel {
                     datos.add(v);
                     if (LectorExcel.parsearNumero(v) == null) numerica = false;
                 }
-                res.add(new ItemColumna(t.nombre(), c, enc, datos.size(), numerica && !datos.isEmpty(), datos));
+                res.add(new ItemColumna(t.nombre(), c, enc, datos.size(), numerica && !datos.isEmpty(), datos, conEncabezado));
             }
         }
         return res;

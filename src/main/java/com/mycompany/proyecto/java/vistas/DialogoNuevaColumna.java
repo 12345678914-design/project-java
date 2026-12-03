@@ -52,6 +52,11 @@ class DialogoNuevaColumna extends JDialog {
     private Resultado resultado;
 
     DialogoNuevaColumna(Component padre, String titulo, String nombreInicial, Clase clase) {
+        this(padre, titulo, nombreInicial, clase, List.of());
+    }
+
+    /** Con {@code iniciales} la tabla empieza con esos valores (para editar una columna existente). */
+    DialogoNuevaColumna(Component padre, String titulo, String nombreInicial, Clase clase, List<String> iniciales) {
         super(SwingUtilities.getWindowAncestor(padre), titulo, ModalityType.APPLICATION_MODAL);
         this.clase = clase;
         txtNombre = new JTextField(nombreInicial);
@@ -144,6 +149,8 @@ class DialogoNuevaColumna extends JDialog {
         setContentPane(raiz);
         getRootPane().registerKeyboardAction(e -> dispose(),
                 KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        for (String v : iniciales) modelo.addRow(new Object[]{modelo.getRowCount() + 1, v});
+        actualizarCantidad();
         pack();
         setMinimumSize(getSize());
         setLocationRelativeTo(padre);
