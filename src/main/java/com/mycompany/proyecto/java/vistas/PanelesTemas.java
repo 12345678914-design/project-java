@@ -1,6 +1,5 @@
 package com.mycompany.proyecto.java.vistas;
 
-import com.mycompany.proyecto.java.logica.LectorExcel;
 import com.mycompany.proyecto.java.vistas.ComponentesEntrada.TablaDatosPanel;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -161,16 +160,6 @@ public final class PanelesTemas {
         area.setLineWrap(true);
         area.setWrapStyleWord(true);
         return area;
-    }
-
-    static double[] parsearProbabilidades(String texto) {
-        if (texto == null || texto.trim().isEmpty()) return new double[0];
-        String[] tokens = texto.trim().split("[,;\\t\\s\\n]+");
-        double[] res = new double[tokens.length];
-        for (int i = 0; i < tokens.length; i++) {
-            res[i] = LectorExcel.parsearProbabilidad(tokens[i]);
-        }
-        return res;
     }
 
     static int[] convertirEnteros(double[] arr) {
