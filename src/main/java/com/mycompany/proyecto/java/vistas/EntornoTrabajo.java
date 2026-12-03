@@ -35,8 +35,9 @@ import javax.swing.table.DefaultTableModel;
 import javax.swing.text.html.HTMLEditorKit;
 
 /**
- * Entorno de trabajo: a la izquierda (1/3 del ancho) el contenido del documento;
- * a la derecha las variables detectadas y las tablas, todo editable.
+ * Entorno de trabajo: a la izquierda (2/3 del ancho) el contenido del documento;
+ * a la derecha (1/3) las variables detectadas y las tablas, todo editable.
+ * El contexto de cada variable se abre con su botón "Ver" en un diálogo.
  */
 public class EntornoTrabajo extends JFrame {
 
@@ -46,7 +47,7 @@ public class EntornoTrabajo extends JFrame {
     private final File documento;
     private final JEditorPane visor = new JEditorPane();
     private final JLabel lblEstado = new JLabel("Leyendo documento…");
-    private final DefaultTableModel modeloVariables = new DefaultTableModel(new Object[]{"Variable", "Valor", "Contexto en el texto"}, 0) {
+    private final DefaultTableModel modeloVariables = new DefaultTableModel(new Object[]{"Variable", "Valor", "Contexto"}, 0) {
         @Override
         public boolean isCellEditable(int fila, int col) {
             return col < 2;
@@ -63,13 +64,13 @@ public class EntornoTrabajo extends JFrame {
         setDefaultCloseOperation(WindowConstants.EXIT_ON_CLOSE);
 
         division = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, crearPanelDocumento(), crearPanelVariables());
-        division.setResizeWeight(1.0 / 3.0);
+        division.setResizeWeight(2.0 / 3.0);
         division.setContinuousLayout(true);
         division.setBorder(null);
-        // Al mostrarse, el contenido ocupa exactamente un tercio del ancho; luego el usuario puede moverlo.
+        // Al mostrarse, el contenido ocupa dos tercios del ancho; luego el usuario puede mover el divisor.
         division.addHierarchyListener(e -> {
             if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && division.isShowing()) {
-                SwingUtilities.invokeLater(() -> division.setDividerLocation(1.0 / 3.0));
+                SwingUtilities.invokeLater(() -> division.setDividerLocation(2.0 / 3.0));
             }
         });
 
@@ -80,6 +81,7 @@ public class EntornoTrabajo extends JFrame {
         setContentPane(raiz);
         setMinimumSize(new Dimension(900, 560));
         setSize(1280, 760);
+        setExtendedState(getExtendedState() | MAXIMIZED_BOTH);
 
         cargarDocumento();
     }
@@ -131,7 +133,7 @@ public class EntornoTrabajo extends JFrame {
         p.setBackground(VentanaInicio.FONDO);
         p.add(encabezado("Contenido del documento", "Los números resaltados son los que se tomaron como variables."), BorderLayout.NORTH);
         p.add(scroll, BorderLayout.CENTER);
-        p.setMinimumSize(new Dimension(240, 0));
+        p.setMinimumSize(new Dimension(360, 0));
         return p;
     }
 
@@ -139,23 +141,40 @@ public class EntornoTrabajo extends JFrame {
         tablaVariables.setRowHeight(28);
         tablaVariables.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         tablaVariables.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
-        tablaVariables.getColumnModel().getColumn(0).setPreferredWidth(190);
-        tablaVariables.getColumnModel().getColumn(1).setPreferredWidth(110);
-        tablaVariables.getColumnModel().getColumn(2).setPreferredWidth(360);
+        tablaVariables.getColumnModel().getColumn(0).setPreferredWidth(200);
+        tablaVariables.getColumnModel().getColumn(1).setPreferredWidth(80);
+        tablaVariables.getColumnModel().getColumn(1).setMinWidth(56);
+        tablaVariables.getColumnModel().getColumn(0).setCellRenderer(new RenderNombre());
+        javax.swing.table.TableColumn colContexto = tablaVariables.getColumnModel().getColumn(2);
+        colContexto.setPreferredWidth(72);
+        colContexto.setMinWidth(72);
+        colContexto.setMaxWidth(72);
         tablaVariables.getColumnModel().getColumn(1).setCellRenderer(new RenderValor());
-        tablaVariables.getColumnModel().getColumn(2).setCellRenderer(new RenderContexto());
+        colContexto.setCellRenderer(new RenderBotonContexto());
+        tablaVariables.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                int f = tablaVariables.rowAtPoint(e.getPoint());
+                int c = tablaVariables.columnAtPoint(e.getPoint());
+                if (f >= 0 && tablaVariables.convertColumnIndexToModel(c) == 2) {
+                    abrirContexto(tablaVariables.convertRowIndexToModel(f));
+                }
+            }
+        });
 
-        JButton btnAgregar = new JButton("+ Agregar variable");
+        JButton btnAgregar = new JButton("+ Agregar");
+        btnAgregar.setToolTipText("Agregar una variable a mano");
         btnAgregar.addActionListener(e -> {
             detenerEdicion(tablaVariables);
-            modeloVariables.addRow(new Object[]{"nueva variable", "", "Agregada manualmente"});
+            modeloVariables.addRow(new Object[]{"nueva variable", "", null});
             int f = modeloVariables.getRowCount() - 1;
             ajustarAlto(tablaVariables, 14);
             tablaVariables.changeSelection(f, 0, false, false);
             tablaVariables.editCellAt(f, 0);
             tablaVariables.requestFocusInWindow();
         });
-        JButton btnQuitar = new JButton("Quitar seleccionadas");
+        JButton btnQuitar = new JButton("− Quitar");
+        btnQuitar.setToolTipText("Quitar las variables seleccionadas");
         btnQuitar.addActionListener(e -> {
             detenerEdicion(tablaVariables);
             int[] sel = tablaVariables.getSelectedRows();
@@ -170,7 +189,7 @@ public class EntornoTrabajo extends JFrame {
             agregarEditorTabla(new ExtractorVariables.TablaVariable("Tabla " + (editoresTabla.size() + 1), filas));
         });
 
-        JPanel contenido = new JPanel();
+        JPanel contenido = new PanelAjustadoAlAncho();
         contenido.setLayout(new BoxLayout(contenido, BoxLayout.Y_AXIS));
         contenido.setBackground(VentanaInicio.FONDO);
         contenido.setBorder(BorderFactory.createEmptyBorder(4, 16, 16, 16));
@@ -179,7 +198,16 @@ public class EntornoTrabajo extends JFrame {
         JScrollPane scrollVars = new JScrollPane(tablaVariables);
         contenido.add(alinear(scrollVars));
         contenido.add(Box.createVerticalStrut(6));
-        contenido.add(alinear(fila(btnAgregar, btnQuitar)));
+        JPanel botonesVars = new JPanel(new java.awt.GridLayout(1, 2, 6, 0)) {
+            @Override
+            public Dimension getMaximumSize() {
+                return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+            }
+        };
+        botonesVars.setOpaque(false);
+        botonesVars.add(btnAgregar);
+        botonesVars.add(btnQuitar);
+        contenido.add(alinear(botonesVars));
         contenido.add(Box.createVerticalStrut(18));
         contenido.add(alinear(subtitulo("Tablas")));
         panelTablas.setLayout(new BoxLayout(panelTablas, BoxLayout.Y_AXIS));
@@ -194,14 +222,14 @@ public class EntornoTrabajo extends JFrame {
 
         JPanel p = new JPanel(new BorderLayout());
         p.setBackground(VentanaInicio.FONDO);
-        JPanel cab = encabezado("Variables para resolver el problema",
-                "Detectadas automáticamente. Revisa y corrige: doble clic para editar nombre o valor.");
+        JPanel cab = encabezado("Variables del problema",
+                "Doble clic para corregir.");
         cab.add(lblEstado, BorderLayout.SOUTH);
         lblEstado.setForeground(VentanaInicio.ACENTO);
         lblEstado.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
         p.add(cab, BorderLayout.NORTH);
         p.add(scroll, BorderLayout.CENTER);
-        p.setMinimumSize(new Dimension(420, 0));
+        p.setMinimumSize(new Dimension(380, 0));
         return p;
     }
 
@@ -235,14 +263,15 @@ public class EntornoTrabajo extends JFrame {
         ExtractorVariables.Resultado r = ExtractorVariables.extraer(bloques);
         modeloVariables.setRowCount(0);
         for (ExtractorVariables.Variable v : r.variables()) {
-            modeloVariables.addRow(new Object[]{v.nombre(), v.valor(), v.contexto()});
+            modeloVariables.addRow(new Object[]{v.nombre(), v.valor(), v});
         }
         ajustarAlto(tablaVariables, 14);
         for (ExtractorVariables.TablaVariable t : r.tablas()) agregarEditorTabla(t);
         if (bloques.isEmpty()) {
             visor.setText(html("<p class='nota'>El documento no tiene texto legible (¿es un PDF escaneado como imagen?).</p>"));
         }
-        lblEstado.setText(r.variables().size() + " variable(s) y " + r.tablas().size() + " tabla(s) detectadas.");
+        lblEstado.setText(r.variables().size() + (r.variables().size() == 1 ? " variable · " : " variables · ")
+                + r.tablas().size() + (r.tablas().size() == 1 ? " tabla" : " tablas"));
     }
 
     private void agregarEditorTabla(ExtractorVariables.TablaVariable t) {
@@ -259,10 +288,13 @@ public class EntornoTrabajo extends JFrame {
         detenerEdicion(tablaVariables);
         List<ExtractorVariables.Variable> res = new ArrayList<>();
         for (int i = 0; i < modeloVariables.getRowCount(); i++) {
-            res.add(new ExtractorVariables.Variable(
-                    String.valueOf(modeloVariables.getValueAt(i, 0)).trim(),
-                    String.valueOf(modeloVariables.getValueAt(i, 1)).trim(),
-                    String.valueOf(modeloVariables.getValueAt(i, 2))));
+            String nombre = texto(modeloVariables.getValueAt(i, 0));
+            String valor = texto(modeloVariables.getValueAt(i, 1));
+            if (modeloVariables.getValueAt(i, 2) instanceof ExtractorVariables.Variable o) {
+                res.add(new ExtractorVariables.Variable(nombre, valor, o.contexto(), o.inicio(), o.fin()));
+            } else {
+                res.add(new ExtractorVariables.Variable(nombre, valor));
+            }
         }
         return res;
     }
@@ -303,7 +335,7 @@ public class EntornoTrabajo extends JFrame {
             tabla = new JTable(modelo);
             tabla.setRowHeight(26);
             tabla.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
-            tabla.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+            tabla.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
             tabla.getTableHeader().setReorderingAllowed(false);
             anchoColumnas();
             ajustarAlto(tabla, 12);
@@ -345,10 +377,20 @@ public class EntornoTrabajo extends JFrame {
                 panelTablas.repaint();
             });
 
-            JPanel cabecera = new JPanel(new BorderLayout(8, 0));
+            JPanel lineaNombre = new JPanel(new BorderLayout(8, 0));
+            lineaNombre.setOpaque(false);
+            lineaNombre.add(txtNombre, BorderLayout.CENTER);
+            lineaNombre.add(quitar, BorderLayout.EAST);
+            JPanel lineaBotones = new JPanel(new java.awt.GridLayout(2, 2, 6, 6));
+            lineaBotones.setOpaque(false);
+            for (JButton b : new JButton[]{masFila, masCol, menosFila, menosCol}) {
+                b.setMargin(new java.awt.Insets(2, 4, 2, 4));
+                lineaBotones.add(b);
+            }
+            JPanel cabecera = new JPanel(new BorderLayout(0, 6));
             cabecera.setOpaque(false);
-            cabecera.add(txtNombre, BorderLayout.WEST);
-            cabecera.add(fila(masFila, masCol, menosFila, menosCol, quitar), BorderLayout.EAST);
+            cabecera.add(lineaNombre, BorderLayout.NORTH);
+            cabecera.add(lineaBotones, BorderLayout.SOUTH);
             add(cabecera, BorderLayout.NORTH);
             JScrollPane sc = new JScrollPane(tabla);
             add(sc, BorderLayout.CENTER);
@@ -397,6 +439,44 @@ public class EntornoTrabajo extends JFrame {
         }
     }
 
+    /** Panel que dentro de un JScrollPane toma el ancho visible (solo hay desplazamiento vertical). */
+    private static final class PanelAjustadoAlAncho extends JPanel implements javax.swing.Scrollable {
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(java.awt.Rectangle r, int orientacion, int dir) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(java.awt.Rectangle r, int orientacion, int dir) {
+            return Math.max(16, r.height - 32);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
+    }
+
+    /** Muestra el nombre completo al pasar el ratón (útil cuando la columna es estrecha). */
+    private static final class RenderNombre extends DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable t, Object v, boolean sel, boolean foco, int f, int c) {
+            Component comp = super.getTableCellRendererComponent(t, v, sel, foco, f, c);
+            setToolTipText(v == null ? null : v.toString());
+            return comp;
+        }
+    }
+
     /** Valores que no son número se marcan en rojo para que el usuario los revise. */
     private static final class RenderValor extends DefaultTableCellRenderer {
         @Override
@@ -409,14 +489,83 @@ public class EntornoTrabajo extends JFrame {
         }
     }
 
-    private static final class RenderContexto extends DefaultTableCellRenderer {
+    /** Botón "Ver" dibujado en la celda; el clic lo atiende el MouseListener de la tabla. */
+    private static final class RenderBotonContexto implements javax.swing.table.TableCellRenderer {
+        private final JButton boton = new JButton("Ver");
+        private final JPanel celda = new JPanel(new java.awt.GridBagLayout());
+
+        RenderBotonContexto() {
+            boton.setMargin(new java.awt.Insets(1, 10, 1, 10));
+            boton.setFocusable(false);
+            celda.add(boton);
+        }
+
         @Override
         public Component getTableCellRendererComponent(JTable t, Object v, boolean sel, boolean foco, int f, int c) {
-            Component comp = super.getTableCellRendererComponent(t, v, sel, foco, f, c);
-            if (!sel) comp.setForeground(VentanaInicio.TEXTO_SUAVE);
-            setToolTipText(v == null ? null : v.toString());
-            return comp;
+            boolean hay = v instanceof ExtractorVariables.Variable var && var.tieneContexto();
+            boton.setEnabled(hay);
+            boton.setToolTipText(hay ? "Ver dónde aparece en el documento" : "Variable agregada a mano: sin contexto");
+            celda.setBackground(sel ? t.getSelectionBackground() : t.getBackground());
+            return celda;
         }
+    }
+
+    /** Abre un diálogo con el párrafo donde aparece la variable y su número resaltado. */
+    void abrirContexto(int filaModelo) {
+        detenerEdicion(tablaVariables);
+        String nombre = texto(modeloVariables.getValueAt(filaModelo, 0));
+        String valor = texto(modeloVariables.getValueAt(filaModelo, 1));
+        Object o = modeloVariables.getValueAt(filaModelo, 2);
+        String cuerpo;
+        if (o instanceof ExtractorVariables.Variable v && v.tieneContexto()) {
+            String ctx = v.contexto();
+            int a = Math.max(0, Math.min(v.inicio(), ctx.length()));
+            int b = Math.max(a, Math.min(v.fin(), ctx.length()));
+            cuerpo = "<p>" + (esc(ctx.substring(0, a)) + "<span class='marca'>" + esc(ctx.substring(a, b)) + "</span>"
+                    + esc(ctx.substring(b))).replace("\n", "<br>") + "</p>";
+        } else {
+            cuerpo = "<p class='nota'>Esta variable se agregó a mano: no tiene texto de origen.</p>";
+        }
+
+        javax.swing.JDialog dlg = new javax.swing.JDialog(this, "Contexto de \u00ab" + nombre + "\u00bb", true);
+        JLabel lblVar = new JLabel("<html><b>" + esc(nombre) + "</b> = <span style='color:#FFB86C'><b>"
+                + esc(valor) + "</b></span></html>");
+        lblVar.setFont(lblVar.getFont().deriveFont(15f));
+        lblVar.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
+        JEditorPane texto = new JEditorPane();
+        texto.setEditable(false);
+        texto.setEditorKit(new HTMLEditorKit());
+        texto.setBackground(VentanaInicio.FONDO);
+        texto.setText(html(cuerpo));
+        texto.setCaretPosition(0);
+        JScrollPane sc = new JScrollPane(texto);
+        sc.setBorder(BorderFactory.createLineBorder(VentanaInicio.BORDE_REPOSO));
+        JButton cerrar = new JButton("Cerrar");
+        cerrar.addActionListener(e -> dlg.dispose());
+
+        JPanel raiz = new JPanel(new BorderLayout());
+        raiz.setBorder(BorderFactory.createEmptyBorder(14, 16, 14, 16));
+        raiz.add(lblVar, BorderLayout.NORTH);
+        raiz.add(sc, BorderLayout.CENTER);
+        raiz.add(fila(cerrar), BorderLayout.SOUTH);
+        ((FlowLayout) ((JPanel) raiz.getComponent(2)).getLayout()).setAlignment(FlowLayout.RIGHT);
+        ((JPanel) raiz.getComponent(2)).setBorder(BorderFactory.createEmptyBorder(10, 0, 0, 0));
+        dlg.setContentPane(raiz);
+        dlg.getRootPane().setDefaultButton(cerrar);
+        dlg.getRootPane().registerKeyboardAction(e -> dlg.dispose(),
+                javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
+                javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+        dlg.setSize(560, 300);
+        dlg.setLocationRelativeTo(this);
+        ultimoDialogo = dlg;
+        dlg.setVisible(true);
+    }
+
+    /** Último diálogo de contexto creado (para pruebas). */
+    javax.swing.JDialog ultimoDialogo;
+
+    private static String texto(Object o) {
+        return o == null ? "" : o.toString().trim();
     }
 
     // ---------- utilidades ----------
@@ -459,6 +608,7 @@ public class EntornoTrabajo extends JFrame {
                 + "body{color:#F8F8F2;font-size:13pt;margin:14px 16px;}"
                 + "p{margin-top:0;margin-bottom:10px;}"
                 + ".num{color:#FFB86C;font-weight:bold;}"
+                + ".marca{color:#282A36;background-color:#FFB86C;font-weight:bold;}"
                 + ".nota{color:#A9B1D6;}"
                 + ".error{color:#FF5555;font-weight:bold;}"
                 + ".etiqueta{color:#8BE9FD;font-weight:bold;margin-bottom:4px;}"

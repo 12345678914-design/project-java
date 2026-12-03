@@ -20,7 +20,18 @@ public final class ExtractorVariables {
     private ExtractorVariables() {
     }
 
-    public record Variable(String nombre, String valor, String contexto) {
+    /**
+     * Variable detectada. {@code contexto} es el párrafo completo donde aparece y
+     * [{@code inicio}, {@code fin}) la posición del número en él (-1 si se agregó a mano).
+     */
+    public record Variable(String nombre, String valor, String contexto, int inicio, int fin) {
+        public Variable(String nombre, String valor) {
+            this(nombre, valor, "", -1, -1);
+        }
+
+        public boolean tieneContexto() {
+            return contexto != null && !contexto.isBlank();
+        }
     }
 
     public record TablaVariable(String nombre, List<List<String>> filas) {
@@ -67,7 +78,7 @@ public final class ExtractorVariables {
             String antes = texto.substring(inicioClausula, m.start());
             String nombre = nombrar(antes);
             String unico = unico(nombre, usados);
-            salida.add(new Variable(unico, m.group().replace('−', '-').replaceAll("\\s+%", "%"), contexto(texto, m.start(), m.end())));
+            salida.add(new Variable(unico, m.group().replace('−', '-').replaceAll("\\s+%", "%"), texto, m.start(), m.end()));
             finAnterior = m.end();
         }
     }
@@ -104,12 +115,5 @@ public final class ExtractorVariables {
         String clave = nombre.toLowerCase(Locale.ROOT);
         int n = usados.merge(clave, 1, Integer::sum);
         return n == 1 ? nombre : nombre + " " + n;
-    }
-
-    private static String contexto(String texto, int ini, int fin) {
-        int a = Math.max(0, ini - 40);
-        int b = Math.min(texto.length(), fin + 25);
-        String s = texto.substring(a, b).replace('\n', ' ').trim();
-        return (a > 0 ? "…" : "") + s + (b < texto.length() ? "…" : "");
     }
 }
