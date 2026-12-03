@@ -185,10 +185,15 @@ final class CatalogoHerramientas {
 
         // ================= UNIDAD III =================
         h.add(new Herramienta(U3, "Principio de multiplicación",
-                "Total de formas = producto de las alternativas de cada etapa.",
-                List.of(serie("alt", "Alternativas por etapa")),
-                e -> salida("=== PRINCIPIO DE MULTIPLICACIÓN (3.1) ===\n• Total = "
-                        + Tema4Combinatoria.principioMultiplicacion(enteros(e.serie("alt"))))));
+                "Ordenar r cifras con n elementos, con o sin repetición; o multiplicar las alternativas de cada etapa.",
+                List.of(opcion("tipo", "Tipo", CON_REPETICION, SIN_REPETICION, POR_ETAPAS),
+                        entero("n", "Elementos disponibles (n)", "n", "elementos", "digitos", "dígitos", "total"),
+                        texto("r", "Número de cifras a ordenar (r)", "", false),
+                        serie("alt", "Alternativas por etapa")),
+                CatalogoHerramientas::principioMultiplicacion)
+                .mostrarSi("n", "tipo", CON_REPETICION, SIN_REPETICION)
+                .mostrarSi("r", "tipo", CON_REPETICION, SIN_REPETICION)
+                .mostrarSi("alt", "tipo", POR_ETAPAS));
         h.add(new Herramienta(U3, "Principio de suma",
                 "Total de formas = suma de las alternativas excluyentes.",
                 List.of(serie("alt", "Alternativas excluyentes")),
@@ -307,6 +312,52 @@ final class CatalogoHerramientas {
     }
 
     // ---- utilidades ----
+
+    static final String CON_REPETICION = "Con repetición (nʳ)";
+    static final String SIN_REPETICION = "Sin repetición (n! / (n − r)!)";
+    static final String POR_ETAPAS = "Por etapas (producto de alternativas)";
+
+    /** Principio de multiplicación (3.1) con repetición, sin repetición o por etapas; resultado en tabla. */
+    private static Herramienta.Salida principioMultiplicacion(Herramienta.Entradas e) {
+        String tipo = e.texto("tipo");
+        if (tipo.equals(POR_ETAPAS)) {
+            int[] alt = enteros(e.serie("alt"));
+            DefaultTableModel etapas = LectorExcel.crearModeloNoEditable(new String[]{"Etapa", "Alternativas"});
+            StringBuilder prod = new StringBuilder();
+            for (int i = 0; i < alt.length; i++) {
+                etapas.addRow(new Object[]{i + 1, alt[i]});
+                prod.append(i == 0 ? "" : " × ").append(alt[i]);
+            }
+            return salida("=== PRINCIPIO DE MULTIPLICACIÓN (3.1) ===\n• Tipo: Por etapas\n• Etapas: " + alt.length
+                    + "\n• Desarrollo: " + prod + "\n• Total: " + Tema4Combinatoria.principioMultiplicacion(alt),
+                    new Pestana("Etapas", tabla(etapas)));
+        }
+        int n = e.entero("n");
+        int r;
+        try {
+            r = Integer.parseInt(e.texto("r").trim());
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("El número de cifras a ordenar (r) debe ser un entero: «" + e.texto("r") + "».");
+        }
+        boolean con = tipo.equals(CON_REPETICION);
+        java.math.BigInteger total = con ? Tema4Combinatoria.principioMultiplicacionConRepeticion(n, r)
+                : Tema4Combinatoria.principioMultiplicacionSinRepeticion(n, r);
+        DefaultTableModel pos = LectorExcel.crearModeloNoEditable(new String[]{"Cifra (posición)", "Opciones", "Acumulado"});
+        StringBuilder desarrollo = new StringBuilder();
+        java.math.BigInteger acumulado = java.math.BigInteger.ONE;
+        for (int i = 1; i <= r; i++) {
+            int opciones = con ? n : n - i + 1;
+            acumulado = acumulado.multiply(java.math.BigInteger.valueOf(opciones));
+            pos.addRow(new Object[]{i, opciones, acumulado});
+            if (i <= 12) desarrollo.append(i == 1 ? "" : " × ").append(opciones);
+            else if (i == 13) desarrollo.append(" × …");
+        }
+        String formula = con ? n + "^" + r : n + "! / (" + n + " − " + r + ")!";
+        return salida("=== PRINCIPIO DE MULTIPLICACIÓN (3.1) ===\n• Tipo: " + (con ? "Con repetición" : "Sin repetición")
+                + "\n• Elementos disponibles n: " + n + "\n• Cifras a ordenar r: " + r
+                + "\n• Fórmula: " + formula + "\n• Desarrollo: " + desarrollo + "\n• Total de ordenaciones: " + total,
+                new Pestana("Por cifra", tabla(pos)));
+    }
 
     private static Herramienta.Salida distribucion(Unidad4Distribuciones.ResultadoDistribucion r) {
         return salida(r.resumen(), new Pestana("Tabla", tabla(r.tabla())), new Pestana("Gráfico", r.grafico()));

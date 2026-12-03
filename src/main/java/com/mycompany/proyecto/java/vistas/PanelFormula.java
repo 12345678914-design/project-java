@@ -41,6 +41,7 @@ class PanelFormula extends JPanel {
     private final Herramienta herramienta;
     private final PanelVariables variables;
     private final Map<String, Selector> selectores = new LinkedHashMap<>();
+    private final Map<String, List<JComponent>> componentesDe = new LinkedHashMap<>();
     private final JTabbedPane pestanas = new JTabbedPane();
     /** Texto original del resultado (no se muestra; la vista usa tablas). Sirve a las pruebas. */
     private String textoResultado = "";
@@ -113,17 +114,26 @@ class PanelFormula extends JPanel {
         for (Herramienta.Param p : herramienta.params) {
             Selector s = crearSelector(p);
             selectores.put(p.clave(), s);
+            List<JComponent> partes = new ArrayList<>();
             g.gridy++;
             g.insets = new Insets(6, 0, 2, 0);
             if (p.tipo() != Herramienta.Tipo.BOOL) {
                 JLabel l = new JLabel(p.etiqueta() + (p.opcional() ? "  (opcional)" : ""));
                 l.setForeground(VentanaInicio.TEXTO);
                 contenido.add(l, g);
+                partes.add(l);
                 g.gridy++;
                 g.insets = new Insets(0, 0, 4, 0);
             }
             contenido.add(s.componente(), g);
+            partes.add(s.componente());
+            componentesDe.put(p.clave(), partes);
         }
+        // Datos que dependen de una opción (p. ej. «Tipo»): se muestran u ocultan al cambiarla.
+        for (Herramienta.Condicion c : herramienta.condiciones.values()) {
+            if (selectores.get(c.claveOpcion()) instanceof SelectorOpcion so) so.alCambiar(this::actualizarVisibles);
+        }
+        actualizarVisibles();
 
         JButton calcular = new JButton("Calcular");
         calcular.setFont(calcular.getFont().deriveFont(Font.BOLD, 14f));
@@ -157,6 +167,21 @@ class PanelFormula extends JPanel {
         return izquierda;
     }
 
+    /** ¿El dato se pide con las opciones elegidas ahora? */
+    boolean visible(String clave) {
+        Herramienta.Condicion c = herramienta.condiciones.get(clave);
+        return c == null || c.valores().contains(Objects.toString(selectores.get(c.claveOpcion()).resolver(), ""));
+    }
+
+    private void actualizarVisibles() {
+        for (var e : componentesDe.entrySet()) {
+            boolean v = visible(e.getKey());
+            for (JComponent comp : e.getValue()) comp.setVisible(v);
+        }
+        revalidate();
+        repaint();
+    }
+
     /** Vuelve a leer variables y tablas (por si cambiaron en Menú Principal), conservando lo elegido. */
     void refrescar() {
         for (Selector s : selectores.values()) s.refrescar();
@@ -167,12 +192,15 @@ class PanelFormula extends JPanel {
         while (pestanas.getTabCount() > 0) pestanas.removeTabAt(0);
         Map<String, Object> valores = new LinkedHashMap<>();
         try {
-            for (Herramienta.Param p : herramienta.params) valores.put(p.clave(), selectores.get(p.clave()).resolver());
+            for (Herramienta.Param p : herramienta.params) {
+                valores.put(p.clave(), visible(p.clave()) ? selectores.get(p.clave()).resolver() : null);
+            }
             Herramienta.Salida s = herramienta.calculo.calcular(new Herramienta.Entradas(valores));
             List<TablaResultado.Fila> filas = new ArrayList<>(TablaResultado.convertir(s.texto()));
             filas.add(new TablaResultado.Fila("Datos usados", "", true));
             StringBuilder usados = new StringBuilder();
             for (Herramienta.Param p : herramienta.params) {
+                if (!visible(p.clave())) continue;
                 String d = selectores.get(p.clave()).descripcion();
                 if (d.isBlank()) continue;
                 filas.add(new TablaResultado.Fila(p.etiqueta(), d, false));
@@ -600,6 +628,10 @@ class PanelFormula extends JPanel {
 
         SelectorOpcion(Herramienta.Param p) {
             combo = new JComboBox<>(p.opciones().toArray(new String[0]));
+        }
+
+        void alCambiar(Runnable r) {
+            combo.addActionListener(e -> r.run());
         }
 
         @Override
