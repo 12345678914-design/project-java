@@ -101,10 +101,9 @@ public class VentanaInicio extends JFrame {
     }
 
     private void continuar(File documento) {
-        MenuPrincipal menu = new MenuPrincipal();
-        menu.setDocumento(documento);
-        menu.setLocationRelativeTo(this);
-        menu.setVisible(true);
+        EntornoTrabajo entorno = new EntornoTrabajo(documento);
+        entorno.setLocationRelativeTo(this);
+        entorno.setVisible(true);
         dispose();
     }
 
