@@ -104,6 +104,23 @@ public class MenuPrincipal extends javax.swing.JFrame {
         panelMenu.repaint();
     }
 
+    /** Documento elegido en la pantalla de inicio (Word o PDF). */
+    private java.io.File documento;
+
+    public void setDocumento(java.io.File documento) {
+        this.documento = documento;
+        if (documento != null) {
+            setTitle("XProcess - " + documento.getName());
+            lblBienvenida.setText("<html><div style='text-align:center'>Documento cargado: <b>"
+                    + documento.getName().replace("&", "&amp;").replace("<", "&lt;")
+                    + "</b><br>Selecciona un tema del menú izquierdo para continuar.</div></html>");
+        }
+    }
+
+    public java.io.File getDocumento() {
+        return documento;
+    }
+
     private void mostrarPanel(JPanel panel) {
         panelContenido.removeAll();
         panelContenido.add(panel, BorderLayout.CENTER);
