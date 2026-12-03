@@ -1,0 +1,718 @@
+package com.mycompany.proyecto.java.vistas;
+
+import com.mycompany.proyecto.java.logica.ExtractorVariables;
+import com.mycompany.proyecto.java.logica.LectorExcel;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import javax.swing.BorderFactory;
+import javax.swing.DefaultComboBoxModel;
+import javax.swing.DefaultListModel;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.ListSelectionModel;
+
+/**
+ * Interfaz de una fórmula: a la izquierda se asigna a cada dato una variable o columna
+ * extraída del documento (listas desplegables); a la derecha se muestra el resultado.
+ */
+class PanelFormula extends JPanel {
+
+    private final Herramienta herramienta;
+    private final PanelVariables variables;
+    private final Map<String, Selector> selectores = new LinkedHashMap<>();
+    private final JTabbedPane pestanas = new JTabbedPane();
+    private final JTextArea resumen = new JTextArea();
+    private final JScrollPane resumenScroll = new JScrollPane(resumen);
+    private final JSplitPane division;
+
+    PanelFormula(Herramienta herramienta, PanelVariables variables) {
+        super(new BorderLayout());
+        this.herramienta = herramienta;
+        this.variables = variables;
+        setBackground(VentanaInicio.FONDO);
+
+        resumen.setEditable(false);
+        resumen.setLineWrap(true);
+        resumen.setWrapStyleWord(true);
+        resumen.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        resumen.setMargin(new Insets(12, 14, 12, 14));
+        resumen.setText("Elige los datos a la izquierda y pulsa Calcular.");
+        resumen.setForeground(VentanaInicio.TEXTO_SUAVE);
+        pestanas.addTab("Resumen", resumenScroll);
+
+        JPanel derecha = new JPanel(new BorderLayout());
+        derecha.setBackground(VentanaInicio.FONDO);
+        derecha.add(UiUtil.encabezado("Resultado", null), BorderLayout.NORTH);
+        JPanel marco = new JPanel(new BorderLayout());
+        marco.setOpaque(false);
+        marco.setBorder(BorderFactory.createEmptyBorder(0, 16, 16, 16));
+        marco.add(pestanas, BorderLayout.CENTER);
+        derecha.add(marco, BorderLayout.CENTER);
+
+        pestanas.setTabLayoutPolicy(JTabbedPane.SCROLL_TAB_LAYOUT);
+        division = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, crearEntradas(), derecha);
+        division.setResizeWeight(0.4);
+        division.setBorder(null);
+        division.setContinuousLayout(true);
+        add(division, BorderLayout.CENTER);
+        // Con poco ancho (ventana a media pantalla) los datos van arriba y el resultado abajo.
+        addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                ajustarOrientacion();
+            }
+        });
+    }
+
+    static final int ANCHO_MINIMO_LADO_A_LADO = 760;
+
+    void ajustarOrientacion() {
+        int orientacion = getWidth() < ANCHO_MINIMO_LADO_A_LADO ? JSplitPane.VERTICAL_SPLIT : JSplitPane.HORIZONTAL_SPLIT;
+        if (division.getOrientation() != orientacion) {
+            division.setOrientation(orientacion);
+            division.setResizeWeight(orientacion == JSplitPane.VERTICAL_SPLIT ? 0.45 : 0.4);
+            javax.swing.SwingUtilities.invokeLater(() -> division.setDividerLocation(orientacion == JSplitPane.VERTICAL_SPLIT ? 0.45 : 0.4));
+        }
+    }
+
+    private JComponent crearEntradas() {
+        JPanel contenido = new UiUtil.PanelAjustadoAlAncho();
+        contenido.setLayout(new GridBagLayout());
+        contenido.setBackground(VentanaInicio.FONDO);
+        contenido.setBorder(BorderFactory.createEmptyBorder(4, 16, 16, 16));
+        GridBagConstraints g = new GridBagConstraints();
+        g.gridx = 0;
+        g.gridy = 0;
+        g.weightx = 1;
+        g.fill = GridBagConstraints.HORIZONTAL;
+        g.anchor = GridBagConstraints.NORTHWEST;
+
+        JLabel desc = new JLabel("<html>" + VisorDocumento.esc(herramienta.descripcion) + "</html>");
+        desc.setForeground(VentanaInicio.TEXTO_SUAVE);
+        g.insets = new Insets(0, 0, 10, 0);
+        contenido.add(desc, g);
+        g.gridy++;
+        contenido.add(UiUtil.subtitulo("Datos de la fórmula"), g);
+
+        for (Herramienta.Param p : herramienta.params) {
+            Selector s = crearSelector(p);
+            selectores.put(p.clave(), s);
+            g.gridy++;
+            g.insets = new Insets(6, 0, 2, 0);
+            if (p.tipo() != Herramienta.Tipo.BOOL) {
+                JLabel l = new JLabel(p.etiqueta() + (p.opcional() ? "  (opcional)" : ""));
+                l.setForeground(VentanaInicio.TEXTO);
+                contenido.add(l, g);
+                g.gridy++;
+                g.insets = new Insets(0, 0, 4, 0);
+            }
+            contenido.add(s.componente(), g);
+        }
+
+        JButton calcular = new JButton("Calcular");
+        calcular.setFont(calcular.getFont().deriveFont(Font.BOLD, 14f));
+        calcular.setBackground(new Color(0x3B, 0x8E, 0x5A));
+        calcular.setForeground(Color.WHITE);
+        calcular.addActionListener(e -> calcular());
+        g.gridy++;
+        g.insets = new Insets(16, 0, 6, 0);
+        g.fill = GridBagConstraints.NONE;
+        contenido.add(calcular, g);
+
+        JLabel ayuda = new JLabel("<html>¿Falta un dato? Usa <b>+ Nueva</b> o créalo en <b>Menú Principal</b>.</html>");
+        ayuda.setForeground(VentanaInicio.TEXTO_SUAVE);
+        g.gridy++;
+        g.fill = GridBagConstraints.HORIZONTAL;
+        g.insets = new Insets(6, 0, 0, 0);
+        contenido.add(ayuda, g);
+        g.gridy++;
+        g.weighty = 1;
+        contenido.add(new JPanel() {
+            {
+                setOpaque(false);
+            }
+        }, g);
+
+        JPanel izquierda = new JPanel(new BorderLayout());
+        izquierda.setBackground(VentanaInicio.FONDO);
+        izquierda.add(UiUtil.encabezado(herramienta.nombre, herramienta.unidad), BorderLayout.NORTH);
+        izquierda.add(UiUtil.scrollVertical(contenido), BorderLayout.CENTER);
+        izquierda.setMinimumSize(new Dimension(280, 160));
+        return izquierda;
+    }
+
+    /** Vuelve a leer variables y tablas (por si cambiaron en Menú Principal), conservando lo elegido. */
+    void refrescar() {
+        for (Selector s : selectores.values()) s.refrescar();
+    }
+
+    /** Resuelve los datos elegidos, calcula y muestra el resultado a la derecha. */
+    void calcular() {
+        while (pestanas.getTabCount() > 0) pestanas.removeTabAt(0);
+        pestanas.addTab("Resumen", resumenScroll);
+        Map<String, Object> valores = new LinkedHashMap<>();
+        try {
+            for (Herramienta.Param p : herramienta.params) valores.put(p.clave(), selectores.get(p.clave()).resolver());
+            Herramienta.Salida s = herramienta.calculo.calcular(new Herramienta.Entradas(valores));
+            resumen.setForeground(VentanaInicio.TEXTO);
+            resumen.setText(s.texto() + "\n\n--- Datos usados ---\n" + datosUsados());
+            for (Herramienta.Pestana p : s.pestanas()) pestanas.addTab(p.titulo(), p.contenido());
+            if (s.resultadoEnTabla() && pestanas.getTabCount() > 1) {
+                // El resultado principal (tabla) va primero y queda seleccionado; el resumen queda como pestaña aparte.
+                java.awt.Component principal = pestanas.getComponentAt(1);
+                String titulo = pestanas.getTitleAt(1);
+                pestanas.removeTabAt(1);
+                pestanas.insertTab(titulo, null, principal, null, 0);
+            }
+            pestanas.setSelectedIndex(0);
+        } catch (Exception ex) {
+            resumen.setForeground(VentanaInicio.COLOR_ERROR);
+            resumen.setText("No se pudo calcular:\n" + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+            pestanas.setSelectedIndex(0);
+        }
+        resumen.setCaretPosition(0);
+    }
+
+    private String datosUsados() {
+        StringBuilder sb = new StringBuilder();
+        for (Herramienta.Param p : herramienta.params) {
+            String d = selectores.get(p.clave()).descripcion();
+            if (!d.isBlank()) sb.append("• ").append(p.etiqueta()).append(": ").append(d).append('\n');
+        }
+        return sb.toString().trim();
+    }
+
+    String getTextoResultado() {
+        return resumen.getText();
+    }
+
+    String getPestanaSeleccionada() {
+        return pestanas.getTitleAt(pestanas.getSelectedIndex());
+    }
+
+    /** Tabla mostrada en la pestaña indicada (null si no es una tabla) — para pruebas. */
+    javax.swing.table.TableModel getTablaDePestana(String titulo) {
+        int i = pestanas.indexOfTab(titulo);
+        if (i < 0 || !(pestanas.getComponentAt(i) instanceof JScrollPane sp) || !(sp.getViewport().getView() instanceof javax.swing.JTable t)) return null;
+        return t.getModel();
+    }
+
+    int getCantidadPestanas() {
+        return pestanas.getTabCount();
+    }
+
+    /** Elige por programa la opción cuyo texto empieza por {@code texto} (o escribe el valor) — para pruebas. */
+    void elegir(String clave, String texto) {
+        selectores.get(clave).elegir(texto);
+    }
+
+    // =================== selectores ===================
+
+    private Selector crearSelector(Herramienta.Param p) {
+        return switch (p.tipo()) {
+            case NUM, ENTERO, PROB -> new SelectorVariable(p);
+            case SERIE, SERIE_PROB, SERIE_TEXTO -> new SelectorColumna(p);
+            case SERIES -> new SelectorColumnas(p);
+            case TEXTO -> new SelectorTexto(p);
+            case OPCION -> new SelectorOpcion(p);
+            case BOOL -> new SelectorBool(p);
+        };
+    }
+
+    private interface Selector {
+        JComponent componente();
+
+        Object resolver();
+
+        default void refrescar() {
+        }
+
+        default String descripcion() {
+            return "";
+        }
+
+        default void elegir(String texto) {
+        }
+    }
+
+    /** Variable del documento en una lista desplegable; también admite escribir un número. */
+    private final class SelectorVariable implements Selector {
+        private final Herramienta.Param p;
+        private final JComboBox<Object> combo = new JComboBox<>();
+        private final JPanel panel = new JPanel(new BorderLayout(6, 0));
+
+        SelectorVariable(Herramienta.Param p) {
+            this.p = p;
+            combo.setEditable(true);
+            combo.setToolTipText("Elige una variable extraída o escribe un número");
+            JButton nueva = new JButton("+ Nueva");
+            nueva.setToolTipText("Crear una variable nueva");
+            nueva.addActionListener(e -> crearVariable());
+            panel.setOpaque(false);
+            panel.add(combo, BorderLayout.CENTER);
+            panel.add(nueva, BorderLayout.EAST);
+            refrescar();
+            Object pre = preseleccion();
+            if (pre != null) combo.setSelectedItem(pre);
+            else combo.setSelectedItem(p.porDefecto() == null ? "" : p.porDefecto());
+        }
+
+        @Override
+        public JComponent componente() {
+            return panel;
+        }
+
+        @Override
+        public void refrescar() {
+            Object actual = combo.getSelectedItem();
+            DefaultComboBoxModel<Object> m = new DefaultComboBoxModel<>();
+            for (ExtractorVariables.Variable v : variables.getVariables()) m.addElement(new ItemVariable(v.nombre(), v.valor()));
+            combo.setModel(m);
+            if (actual instanceof ItemVariable iv) {
+                ItemVariable nuevo = buscar(iv.nombre());
+                combo.setSelectedItem(nuevo != null ? nuevo : "");
+            } else {
+                combo.setSelectedItem(actual == null ? "" : actual);
+            }
+        }
+
+        private ItemVariable buscar(String nombre) {
+            for (int i = 0; i < combo.getItemCount(); i++) {
+                if (combo.getItemAt(i) instanceof ItemVariable iv && iv.nombre().equalsIgnoreCase(nombre)) return iv;
+            }
+            return null;
+        }
+
+        private Object preseleccion() {
+            for (String alias : p.alias()) {
+                String a = PanelVariables.normalizar(alias);
+                for (int i = 0; i < combo.getItemCount(); i++) {
+                    if (combo.getItemAt(i) instanceof ItemVariable iv && coincide(iv.nombre(), a)) return iv;
+                }
+            }
+            return null;
+        }
+
+        private void crearVariable() {
+            JTextField nombre = new JTextField(p.alias().isEmpty() ? "" : p.alias().get(0));
+            JTextField valor = new JTextField();
+            Object[] campos = {"Nombre:", nombre, "Valor:", valor};
+            int r = JOptionPane.showConfirmDialog(PanelFormula.this, campos, "Nueva variable para «" + p.etiqueta() + "»",
+                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+            if (r != JOptionPane.OK_OPTION) return;
+            String creado = variables.agregarVariable(nombre.getText(), valor.getText());
+            refrescar();
+            combo.setSelectedItem(buscar(creado));
+        }
+
+        @Override
+        public Object resolver() {
+            // Se lee lo que muestra el editor: una variable elegida ("media = 12,5") o un número escrito a mano.
+            Object enEditor = combo.getEditor().getItem();
+            String s = enEditor == null ? "" : enEditor.toString().trim();
+            ItemVariable elegida = null;
+            for (int i = 0; i < combo.getItemCount(); i++) {
+                if (combo.getItemAt(i) instanceof ItemVariable iv && iv.toString().equals(s)) elegida = iv;
+            }
+            String texto = elegida != null ? elegida.valor() : s;
+            if (texto.isBlank()) {
+                if (p.opcional()) return null;
+                throw new IllegalArgumentException("Falta elegir la variable para «" + p.etiqueta() + "».");
+            }
+            return switch (p.tipo()) {
+                case PROB -> {
+                    double v = LectorExcel.parsearProbabilidad(texto);
+                    if (v < 0 || v > 1) throw new IllegalArgumentException("«" + p.etiqueta() + "» debe ser una probabilidad entre 0 y 1.");
+                    yield v;
+                }
+                case ENTERO -> {
+                    double v = numero(texto);
+                    if (Math.rint(v) != v) throw new IllegalArgumentException("«" + p.etiqueta() + "» debe ser un número entero (es " + texto + ").");
+                    yield (int) v;
+                }
+                default -> numero(texto);
+            };
+        }
+
+        private double numero(String texto) {
+            Double v = LectorExcel.parsearNumero(texto);
+            if (v == null) throw new IllegalArgumentException("«" + p.etiqueta() + "»: «" + texto + "» no es un número.");
+            return v;
+        }
+
+        @Override
+        public String descripcion() {
+            Object sel = combo.getEditor().getItem();
+            return sel == null ? "" : sel.toString();
+        }
+
+        @Override
+        public void elegir(String texto) {
+            for (int i = 0; i < combo.getItemCount(); i++) {
+                if (combo.getItemAt(i) instanceof ItemVariable iv && iv.nombre().equalsIgnoreCase(texto)) {
+                    combo.setSelectedItem(iv);
+                    return;
+                }
+            }
+            combo.setSelectedItem(texto);
+        }
+    }
+
+    /** Una columna de una tabla (datos numéricos, probabilidades o texto). */
+    private final class SelectorColumna implements Selector {
+        private final Herramienta.Param p;
+        private final JComboBox<Object> combo = new JComboBox<>();
+        private final JPanel panel = new JPanel(new BorderLayout(6, 0));
+
+        SelectorColumna(Herramienta.Param p) {
+            this.p = p;
+            combo.setToolTipText("Columna de una tabla del documento");
+            JButton nueva = new JButton("+ Nueva");
+            nueva.setToolTipText("Crear una tabla nueva con estos datos");
+            nueva.addActionListener(e -> crearColumna());
+            panel.setOpaque(false);
+            panel.add(combo, BorderLayout.CENTER);
+            panel.add(nueva, BorderLayout.EAST);
+            refrescar();
+            ItemColumna pre = preseleccion();
+            if (pre != null) combo.setSelectedItem(pre);
+        }
+
+        @Override
+        public JComponent componente() {
+            return panel;
+        }
+
+        @Override
+        public void refrescar() {
+            Object actual = combo.getSelectedItem();
+            DefaultComboBoxModel<Object> m = new DefaultComboBoxModel<>();
+            m.addElement("— elige una columna —");
+            for (ItemColumna c : columnas(variables.getTablas())) m.addElement(c);
+            combo.setModel(m);
+            if (actual instanceof ItemColumna ic) {
+                ItemColumna nuevo = buscar(ic.tabla(), ic.columna());
+                if (nuevo != null) combo.setSelectedItem(nuevo);
+            }
+        }
+
+        private ItemColumna buscar(String tabla, int col) {
+            for (int i = 0; i < combo.getItemCount(); i++) {
+                if (combo.getItemAt(i) instanceof ItemColumna c && c.tabla().equalsIgnoreCase(tabla) && c.columna() == col) return c;
+            }
+            return null;
+        }
+
+        private ItemColumna preseleccion() {
+            List<ItemColumna> candidatas = new ArrayList<>();
+            for (int i = 0; i < combo.getItemCount(); i++) {
+                if (combo.getItemAt(i) instanceof ItemColumna c && (p.tipo() == Herramienta.Tipo.SERIE_TEXTO || c.numerica())) candidatas.add(c);
+            }
+            for (String alias : p.alias()) {
+                String a = PanelVariables.normalizar(alias);
+                for (ItemColumna c : candidatas) if (coincide(c.encabezado(), a)) return c;
+            }
+            return candidatas.size() == 1 ? candidatas.get(0) : null;
+        }
+
+        private void crearColumna() {
+            JTextField nombre = new JTextField(p.etiqueta());
+            JTextArea datos = new JTextArea(5, 24);
+            datos.setLineWrap(true);
+            Object[] campos = {"Nombre de la columna:", nombre, "Valores (separados por coma, espacio o línea):", new JScrollPane(datos)};
+            int r = JOptionPane.showConfirmDialog(PanelFormula.this, campos, "Nueva tabla para «" + p.etiqueta() + "»",
+                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+            if (r != JOptionPane.OK_OPTION) return;
+            List<List<String>> filas = new ArrayList<>();
+            String encabezado = nombre.getText().isBlank() ? "Datos" : nombre.getText().trim();
+            filas.add(new ArrayList<>(List.of(encabezado)));
+            String separador = p.tipo() == Herramienta.Tipo.SERIE_TEXTO ? "[,;\\n]+" : "[,;\\t\\s\\n]+";
+            for (String v : datos.getText().trim().split(separador)) if (!v.isBlank()) filas.add(new ArrayList<>(List.of(v.trim())));
+            String tabla = variables.nombreTablaLibre();
+            variables.agregarTabla(new ExtractorVariables.TablaVariable(tabla, filas));
+            refrescar();
+            ItemColumna nueva = buscar(tabla, 0);
+            if (nueva != null) combo.setSelectedItem(nueva);
+        }
+
+        @Override
+        public Object resolver() {
+            if (!(combo.getSelectedItem() instanceof ItemColumna c)) {
+                throw new IllegalArgumentException("Falta elegir la columna para «" + p.etiqueta() + "».");
+            }
+            List<String> celdas = datosDe(c);
+            if (celdas.isEmpty()) throw new IllegalArgumentException("La columna «" + c + "» está vacía.");
+            if (p.tipo() == Herramienta.Tipo.SERIE_TEXTO) return celdas.toArray(new String[0]);
+            double[] r = new double[celdas.size()];
+            for (int i = 0; i < r.length; i++) {
+                String s = celdas.get(i);
+                if (p.tipo() == Herramienta.Tipo.SERIE_PROB) {
+                    try {
+                        r[i] = LectorExcel.parsearProbabilidad(s);
+                    } catch (IllegalArgumentException ex) {
+                        throw new IllegalArgumentException("En «" + c + "», «" + s + "» no es una probabilidad.");
+                    }
+                } else {
+                    Double v = LectorExcel.parsearNumero(s);
+                    if (v == null) throw new IllegalArgumentException("En «" + c + "», «" + s + "» no es un número.");
+                    r[i] = v;
+                }
+            }
+            return r;
+        }
+
+        @Override
+        public String descripcion() {
+            return combo.getSelectedItem() instanceof ItemColumna c ? c.toString() : "";
+        }
+
+        @Override
+        public void elegir(String texto) {
+            for (int i = 0; i < combo.getItemCount(); i++) {
+                if (combo.getItemAt(i) instanceof ItemColumna c && c.toString().startsWith(texto)) {
+                    combo.setSelectedItem(c);
+                    return;
+                }
+            }
+            throw new IllegalArgumentException("No hay columna " + texto);
+        }
+    }
+
+    /** Varias columnas numéricas (Ctrl+clic). */
+    private final class SelectorColumnas implements Selector {
+        private final Herramienta.Param p;
+        private final DefaultListModel<ItemColumna> modelo = new DefaultListModel<>();
+        private final JList<ItemColumna> lista = new JList<>(modelo);
+        private final JPanel panel = new JPanel(new BorderLayout(0, 2));
+
+        SelectorColumnas(Herramienta.Param p) {
+            this.p = p;
+            lista.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+            lista.setVisibleRowCount(4);
+            JLabel ayuda = new JLabel("Ctrl + clic para elegir varias");
+            ayuda.setForeground(VentanaInicio.TEXTO_SUAVE);
+            panel.setOpaque(false);
+            panel.add(new JScrollPane(lista), BorderLayout.CENTER);
+            panel.add(ayuda, BorderLayout.SOUTH);
+            refrescar();
+        }
+
+        @Override
+        public JComponent componente() {
+            return panel;
+        }
+
+        @Override
+        public void refrescar() {
+            List<ItemColumna> antes = lista.getSelectedValuesList();
+            modelo.clear();
+            for (ItemColumna c : columnas(variables.getTablas())) if (c.numerica()) modelo.addElement(c);
+            List<Integer> indices = new ArrayList<>();
+            for (int i = 0; i < modelo.size(); i++) {
+                for (ItemColumna a : antes) {
+                    if (a.tabla().equalsIgnoreCase(modelo.get(i).tabla()) && a.columna() == modelo.get(i).columna()) indices.add(i);
+                }
+            }
+            lista.setSelectedIndices(indices.stream().mapToInt(Integer::intValue).toArray());
+        }
+
+        @Override
+        public Object resolver() {
+            List<ItemColumna> sel = lista.getSelectedValuesList();
+            if (sel.size() < 2) throw new IllegalArgumentException("Elige al menos 2 columnas para «" + p.etiqueta() + "».");
+            double[][] r = new double[sel.size()][];
+            for (int j = 0; j < sel.size(); j++) {
+                List<String> celdas = datosDe(sel.get(j));
+                r[j] = new double[celdas.size()];
+                for (int i = 0; i < celdas.size(); i++) {
+                    Double v = LectorExcel.parsearNumero(celdas.get(i));
+                    if (v == null) throw new IllegalArgumentException("En «" + sel.get(j) + "», «" + celdas.get(i) + "» no es un número.");
+                    r[j][i] = v;
+                }
+            }
+            return r;
+        }
+
+        @Override
+        public String descripcion() {
+            return String.join(" + ", lista.getSelectedValuesList().stream().map(Object::toString).toList());
+        }
+
+        @Override
+        public void elegir(String texto) {
+            List<Integer> idx = new ArrayList<>();
+            for (String t : texto.split("\\|")) {
+                for (int i = 0; i < modelo.size(); i++) if (modelo.get(i).toString().startsWith(t.trim())) idx.add(i);
+            }
+            lista.setSelectedIndices(idx.stream().mapToInt(Integer::intValue).toArray());
+        }
+    }
+
+    private static final class SelectorTexto implements Selector {
+        private final Herramienta.Param p;
+        private final JTextField campo;
+
+        SelectorTexto(Herramienta.Param p) {
+            this.p = p;
+            campo = new JTextField(p.porDefecto() == null ? "" : p.porDefecto());
+        }
+
+        @Override
+        public JComponent componente() {
+            return campo;
+        }
+
+        @Override
+        public Object resolver() {
+            String t = campo.getText().trim();
+            if (t.isEmpty() && !p.opcional()) throw new IllegalArgumentException("Falta completar «" + p.etiqueta() + "».");
+            return t;
+        }
+
+        @Override
+        public String descripcion() {
+            return campo.getText().trim();
+        }
+
+        @Override
+        public void elegir(String texto) {
+            campo.setText(texto);
+        }
+    }
+
+    private static final class SelectorOpcion implements Selector {
+        private final JComboBox<String> combo;
+
+        SelectorOpcion(Herramienta.Param p) {
+            combo = new JComboBox<>(p.opciones().toArray(new String[0]));
+        }
+
+        @Override
+        public JComponent componente() {
+            return combo;
+        }
+
+        @Override
+        public Object resolver() {
+            return Objects.toString(combo.getSelectedItem(), "");
+        }
+
+        @Override
+        public String descripcion() {
+            return Objects.toString(combo.getSelectedItem(), "");
+        }
+
+        @Override
+        public void elegir(String texto) {
+            combo.setSelectedItem(texto);
+        }
+    }
+
+    private static final class SelectorBool implements Selector {
+        private final JCheckBox check;
+
+        SelectorBool(Herramienta.Param p) {
+            check = new JCheckBox(p.etiqueta());
+            check.setOpaque(false);
+        }
+
+        @Override
+        public JComponent componente() {
+            return check;
+        }
+
+        @Override
+        public Object resolver() {
+            return check.isSelected();
+        }
+
+        @Override
+        public String descripcion() {
+            return check.isSelected() ? "Sí" : "No";
+        }
+
+        @Override
+        public void elegir(String texto) {
+            check.setSelected(Boolean.parseBoolean(texto) || texto.equalsIgnoreCase("si") || texto.equalsIgnoreCase("sí"));
+        }
+    }
+
+    // =================== datos de tablas ===================
+
+    record ItemVariable(String nombre, String valor) {
+        @Override
+        public String toString() {
+            return nombre + " = " + valor;
+        }
+    }
+
+    /**
+     * Columna de una tabla. Si la primera fila no tiene números (y hay más filas) se toma como encabezado.
+     */
+    record ItemColumna(String tabla, int columna, String encabezado, int cantidad, boolean numerica, List<String> datos) {
+        @Override
+        public String toString() {
+            return tabla + " › " + encabezado + " (" + cantidad + (cantidad == 1 ? " dato)" : " datos)");
+        }
+    }
+
+    static List<ItemColumna> columnas(List<ExtractorVariables.TablaVariable> tablas) {
+        List<ItemColumna> res = new ArrayList<>();
+        for (ExtractorVariables.TablaVariable t : tablas) {
+            List<List<String>> filas = t.filas();
+            if (filas.isEmpty()) continue;
+            int cols = 0;
+            for (List<String> f : filas) cols = Math.max(cols, f.size());
+            boolean conEncabezado = filas.size() >= 2 && filas.get(0).stream().noneMatch(c -> LectorExcel.parsearNumero(c) != null);
+            for (int c = 0; c < cols; c++) {
+                String enc = conEncabezado && c < filas.get(0).size() && !filas.get(0).get(c).isBlank()
+                        ? filas.get(0).get(c) : UiUtil.columna(c);
+                List<String> datos = new ArrayList<>();
+                boolean numerica = true;
+                for (int r = conEncabezado ? 1 : 0; r < filas.size(); r++) {
+                    String v = c < filas.get(r).size() ? filas.get(r).get(c).trim() : "";
+                    if (v.isEmpty()) continue;
+                    datos.add(v);
+                    if (LectorExcel.parsearNumero(v) == null) numerica = false;
+                }
+                res.add(new ItemColumna(t.nombre(), c, enc, datos.size(), numerica && !datos.isEmpty(), datos));
+            }
+        }
+        return res;
+    }
+
+    /** Datos actuales de la columna (se releen por si se editaron en Menú Principal). */
+    private List<String> datosDe(ItemColumna c) {
+        for (ItemColumna actual : columnas(variables.getTablas())) {
+            if (actual.tabla().equalsIgnoreCase(c.tabla()) && actual.columna() == c.columna()) return actual.datos();
+        }
+        throw new IllegalArgumentException("La columna «" + c + "» ya no existe.");
+    }
+
+    /** ¿El nombre coincide con el alias como palabra completa? ("desviación estándar" coincide con "desviacion"). */
+    static boolean coincide(String nombre, String aliasNormalizado) {
+        String n = " " + PanelVariables.normalizar(nombre).replaceAll("[^\\p{L}\\p{N}]+", " ") + " ";
+        return n.contains(" " + aliasNormalizado + " ");
+    }
+}

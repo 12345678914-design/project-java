@@ -5,7 +5,7 @@
 package com.mycompany.proyecto.java;
 
 import com.formdev.flatlaf.FlatDarculaLaf;
-import com.mycompany.proyecto.java.vistas.MenuPrincipal;
+import com.mycompany.proyecto.java.vistas.VentanaInicio;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.SwingUtilities;
@@ -26,9 +26,9 @@ public class ProyectoJava {
         }
 
         SwingUtilities.invokeLater(() -> {
-            MenuPrincipal menu = new MenuPrincipal();
-            menu.setLocationRelativeTo(null);
-            menu.setVisible(true);
+            VentanaInicio inicio = new VentanaInicio();
+            inicio.setLocationRelativeTo(null);
+            inicio.setVisible(true);
         });
     }
 }
