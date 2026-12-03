@@ -17,6 +17,7 @@ import static com.mycompany.proyecto.java.vistas.Herramienta.texto;
 
 import com.mycompany.proyecto.java.logica.LectorExcel;
 import com.mycompany.proyecto.java.logica.NormalPorTipo;
+import com.mycompany.proyecto.java.logica.AproximacionNormalGrafico;
 import com.mycompany.proyecto.java.logica.Tema1AnalisisDescriptivo;
 import com.mycompany.proyecto.java.logica.Tema2FrecuenciasMedidas;
 import com.mycompany.proyecto.java.logica.Tema3RegresionLineal;
@@ -307,7 +308,11 @@ final class CatalogoHerramientas {
                 "Corrección de continuidad (±0.5) y criterio np ≥ 5 y n(1−p) ≥ 5.",
                 List.of(entero("n", "n (ensayos)", "n", "ensayos"), prob("p", "p (probabilidad de éxito)", "p", "exito"),
                         entero("k", "k", "k")),
-                e -> salida(Unidad4Distribuciones.aproximacionNormalABinomial(e.entero("n"), e.num("p"), e.entero("k")))));
+                e -> {
+                    String resumen = Unidad4Distribuciones.aproximacionNormalABinomial(e.entero("n"), e.num("p"), e.entero("k"));
+                    var g = AproximacionNormalGrafico.crear(e.entero("n"), e.num("p"), e.entero("k"));
+                    return salida(resumen, new Pestana("Gráfico", g.grafico()), new Pestana("Comparación por x", tabla(g.comparacion())));
+                }));
         return h;
     }
 
