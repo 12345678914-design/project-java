@@ -1,0 +1,22 @@
+# Maven
+target/
+dependency-reduced-pom.xml
+
+# NetBeans
+nbproject/private/
+build/
+nbbuild/
+dist/
+nbdist/
+nbactions.xml
+
+# Credenciales
+credentials.json
+tokens/
+
+# SO / Editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.iml
