@@ -9,6 +9,7 @@ import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,6 +19,8 @@ import javax.swing.BorderFactory;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
+import javax.swing.SwingUtilities;
+import javax.swing.JDialog;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
@@ -41,10 +44,15 @@ class PanelFormula extends JPanel {
     private final Herramienta herramienta;
     private final PanelVariables variables;
     private final Map<String, Selector> selectores = new LinkedHashMap<>();
+    private final Map<String, List<JComponent>> componentesDe = new LinkedHashMap<>();
+    private JDialog dialogoFormulas;
     private final JTabbedPane pestanas = new JTabbedPane();
-    private final JTextArea resumen = new JTextArea();
-    private final JScrollPane resumenScroll = new JScrollPane(resumen);
+    /** Texto original del resultado (no se muestra; la vista usa tablas). Sirve a las pruebas. */
+    private String textoResultado = "";
     private final JSplitPane division;
+    /** Último cálculo correcto (lo que se exporta a Excel). */
+    private ExportadorExcel.Calculado ultimo;
+    private JButton exportar;
 
     PanelFormula(Herramienta herramienta, PanelVariables variables) {
         super(new BorderLayout());
@@ -52,14 +60,9 @@ class PanelFormula extends JPanel {
         this.variables = variables;
         setBackground(VentanaInicio.FONDO);
 
-        resumen.setEditable(false);
-        resumen.setLineWrap(true);
-        resumen.setWrapStyleWord(true);
-        resumen.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
-        resumen.setMargin(new Insets(12, 14, 12, 14));
-        resumen.setText("Elige los datos a la izquierda y pulsa Calcular.");
-        resumen.setForeground(VentanaInicio.TEXTO_SUAVE);
-        pestanas.addTab("Resumen", resumenScroll);
+        JLabel indicacion = new JLabel("Elige los datos a la izquierda y pulsa Calcular.", javax.swing.SwingConstants.CENTER);
+        indicacion.setForeground(VentanaInicio.TEXTO_SUAVE);
+        pestanas.addTab("Resultados", indicacion);
 
         JPanel derecha = new JPanel(new BorderLayout());
         derecha.setBackground(VentanaInicio.FONDO);
@@ -112,33 +115,62 @@ class PanelFormula extends JPanel {
         desc.setForeground(VentanaInicio.TEXTO_SUAVE);
         g.insets = new Insets(0, 0, 10, 0);
         contenido.add(desc, g);
+
+        JButton verFormulas = new JButton("Ver fórmulas");
+        verFormulas.setToolTipText("Fórmulas que usa esta herramienta y cómo trata cada dato");
+        verFormulas.addActionListener(e -> verFormulas());
+        g.gridy++;
+        g.fill = GridBagConstraints.NONE;
+        contenido.add(verFormulas, g);
+        g.fill = GridBagConstraints.HORIZONTAL;
         g.gridy++;
         contenido.add(UiUtil.subtitulo("Datos de la fórmula"), g);
 
         for (Herramienta.Param p : herramienta.params) {
             Selector s = crearSelector(p);
             selectores.put(p.clave(), s);
+            List<JComponent> partes = new ArrayList<>();
             g.gridy++;
             g.insets = new Insets(6, 0, 2, 0);
             if (p.tipo() != Herramienta.Tipo.BOOL) {
                 JLabel l = new JLabel(p.etiqueta() + (p.opcional() ? "  (opcional)" : ""));
                 l.setForeground(VentanaInicio.TEXTO);
                 contenido.add(l, g);
+                partes.add(l);
                 g.gridy++;
                 g.insets = new Insets(0, 0, 4, 0);
             }
             contenido.add(s.componente(), g);
+            partes.add(s.componente());
+            componentesDe.put(p.clave(), partes);
         }
+        // Datos que dependen de una opción (p. ej. «Tipo»): se muestran u ocultan al cambiarla.
+        for (Herramienta.Condicion c : herramienta.condiciones.values()) {
+            if (selectores.get(c.claveOpcion()) instanceof SelectorOpcion so) so.alCambiar(this::actualizarVisibles);
+        }
+        actualizarVisibles();
 
         JButton calcular = new JButton("Calcular");
         calcular.setFont(calcular.getFont().deriveFont(Font.BOLD, 14f));
         calcular.setBackground(new Color(0x3B, 0x8E, 0x5A));
         calcular.setForeground(Color.WHITE);
         calcular.addActionListener(e -> calcular());
+        exportar = new JButton("Exportar a Excel");
+        exportar.setFont(exportar.getFont().deriveFont(Font.BOLD, 14f));
+        exportar.setBackground(new Color(0x21, 0x73, 0x46));
+        exportar.setForeground(Color.WHITE);
+        exportar.setToolTipText("Calcula primero; luego exporta los resultados a un archivo Excel");
+        exportar.setEnabled(false);
+        exportar.addActionListener(e -> exportarExcel());
+        JPanel botones = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+        botones.setOpaque(false);
+        botones.add(calcular);
+        botones.add(javax.swing.Box.createHorizontalStrut(10));
+        botones.add(exportar);
         g.gridy++;
         g.insets = new Insets(16, 0, 6, 0);
         g.fill = GridBagConstraints.NONE;
-        contenido.add(calcular, g);
+        contenido.add(botones, g);
 
         JLabel ayuda = new JLabel("<html>¿Falta un dato? Usa <b>+ Nueva</b> o créalo en <b>Menú Principal</b>.</html>");
         ayuda.setForeground(VentanaInicio.TEXTO_SUAVE);
@@ -162,6 +194,34 @@ class PanelFormula extends JPanel {
         return izquierda;
     }
 
+    /** Abre (o trae al frente) el JDialog con las fórmulas de esta herramienta. */
+    void verFormulas() {
+        if (dialogoFormulas == null || !dialogoFormulas.isDisplayable()) {
+            dialogoFormulas = DialogoFormulas.crear(SwingUtilities.getWindowAncestor(this), herramienta);
+        }
+        dialogoFormulas.setVisible(true);
+        dialogoFormulas.toFront();
+    }
+
+    JDialog getDialogoFormulas() {
+        return dialogoFormulas;
+    }
+
+    /** ¿El dato se pide con las opciones elegidas ahora? */
+    boolean visible(String clave) {
+        Herramienta.Condicion c = herramienta.condiciones.get(clave);
+        return c == null || c.valores().contains(Objects.toString(selectores.get(c.claveOpcion()).resolver(), ""));
+    }
+
+    private void actualizarVisibles() {
+        for (var e : componentesDe.entrySet()) {
+            boolean v = visible(e.getKey());
+            for (JComponent comp : e.getValue()) comp.setVisible(v);
+        }
+        revalidate();
+        repaint();
+    }
+
     /** Vuelve a leer variables y tablas (por si cambiaron en Menú Principal), conservando lo elegido. */
     void refrescar() {
         for (Selector s : selectores.values()) s.refrescar();
@@ -170,41 +230,103 @@ class PanelFormula extends JPanel {
     /** Resuelve los datos elegidos, calcula y muestra el resultado a la derecha. */
     void calcular() {
         while (pestanas.getTabCount() > 0) pestanas.removeTabAt(0);
-        pestanas.addTab("Resumen", resumenScroll);
         Map<String, Object> valores = new LinkedHashMap<>();
+        ultimo = null;
+        if (exportar != null) exportar.setEnabled(false);
         try {
-            for (Herramienta.Param p : herramienta.params) valores.put(p.clave(), selectores.get(p.clave()).resolver());
+            for (Herramienta.Param p : herramienta.params) {
+                valores.put(p.clave(), visible(p.clave()) ? selectores.get(p.clave()).resolver() : null);
+            }
             Herramienta.Salida s = herramienta.calculo.calcular(new Herramienta.Entradas(valores));
-            resumen.setForeground(VentanaInicio.TEXTO);
-            resumen.setText(s.texto() + "\n\n--- Datos usados ---\n" + datosUsados());
+            List<TablaResultado.Fila> filas = new ArrayList<>(TablaResultado.convertir(s.texto()));
+            filas.add(new TablaResultado.Fila("Datos usados", "", true));
+            StringBuilder usados = new StringBuilder();
+            List<String[]> datos = new ArrayList<>();
+            for (Herramienta.Param p : herramienta.params) {
+                if (!visible(p.clave())) continue;
+                String d = selectores.get(p.clave()).descripcion();
+                if (d.isBlank()) continue;
+                datos.add(new String[]{p.clave(), p.etiqueta(), d});
+                filas.add(new TablaResultado.Fila(p.etiqueta(), d, false));
+                usados.append("• ").append(p.etiqueta()).append(": ").append(d).append('\n');
+            }
+            textoResultado = s.texto() + "\n\n--- Datos usados ---\n" + usados.toString().trim();
+            // Si la fórmula ya trae su propia tabla de resultados, esa va primero y esta queda como «Resumen».
+            pestanas.addTab(s.resultadoEnTabla() ? "Resumen" : "Resultados", TablaResultado.crear(filas, false));
             for (Herramienta.Pestana p : s.pestanas()) pestanas.addTab(p.titulo(), p.contenido());
             if (s.resultadoEnTabla() && pestanas.getTabCount() > 1) {
-                // El resultado principal (tabla) va primero y queda seleccionado; el resumen queda como pestaña aparte.
                 java.awt.Component principal = pestanas.getComponentAt(1);
                 String titulo = pestanas.getTitleAt(1);
                 pestanas.removeTabAt(1);
                 pestanas.insertTab(titulo, null, principal, null, 0);
             }
-            pestanas.setSelectedIndex(0);
+            ultimo = new ExportadorExcel.Calculado(filas, s.pestanas(), datos, valores);
+            if (exportar != null) exportar.setEnabled(true);
         } catch (Exception ex) {
-            resumen.setForeground(VentanaInicio.COLOR_ERROR);
-            resumen.setText("No se pudo calcular:\n" + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
-            pestanas.setSelectedIndex(0);
+            String motivo = ex.getMessage() == null ? ex.toString() : ex.getMessage();
+            textoResultado = "No se pudo calcular:\n" + motivo;
+            pestanas.addTab("Resultados", TablaResultado.crear(List.of(
+                    new TablaResultado.Fila("No se pudo calcular", "", true),
+                    new TablaResultado.Fila("Motivo", motivo, false)), true));
         }
-        resumen.setCaretPosition(0);
+        pestanas.setSelectedIndex(0);
     }
 
-    private String datosUsados() {
-        StringBuilder sb = new StringBuilder();
-        for (Herramienta.Param p : herramienta.params) {
-            String d = selectores.get(p.clave()).descripcion();
-            if (!d.isBlank()) sb.append("• ").append(p.etiqueta()).append(": ").append(d).append('\n');
+    /** Botón «Exportar a Excel»: pide interpretaciones, elige el archivo y lo escribe. */
+    void exportarExcel() {
+        if (ultimo == null) {
+            JOptionPane.showMessageDialog(this, "Primero pulsa Calcular.", "Exportar a Excel", JOptionPane.INFORMATION_MESSAGE);
+            return;
         }
-        return sb.toString().trim();
+        List<String> interpretaciones = new DialogoInterpretacion(this, herramienta.nombre).mostrar();
+        if (interpretaciones == null) return;
+        File carpeta = new File(System.getProperty("user.home"), "Documentos");
+        if (!carpeta.isDirectory()) carpeta = new File(System.getProperty("user.home"));
+        javax.swing.JFileChooser fc = new javax.swing.JFileChooser(carpeta);
+        fc.setDialogTitle("Guardar resultados en Excel");
+        fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Libro de Excel (*.xlsx)", "xlsx"));
+        fc.setSelectedFile(new File(carpeta, ExportadorExcel.nombreHoja(herramienta.nombre).replace(' ', '_') + ".xlsx"));
+        if (fc.showSaveDialog(this) != javax.swing.JFileChooser.APPROVE_OPTION) return;
+        File destino = fc.getSelectedFile();
+        if (!destino.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx")) {
+            destino = new File(destino.getParentFile(), destino.getName() + ".xlsx");
+        }
+        if (destino.exists() && JOptionPane.showConfirmDialog(this, "«" + destino.getName() + "» ya existe. ¿Reemplazarlo?",
+                "Exportar a Excel", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) return;
+        try {
+            exportarA(destino, interpretaciones);
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "No se pudo exportar:\n" + ex.getMessage(), "Exportar a Excel", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        Object[] op = {"Abrir", "Cerrar"};
+        int r = JOptionPane.showOptionDialog(this, "Resultados exportados a:\n" + destino.getAbsolutePath(), "Exportar a Excel",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, op, op[0]);
+        if (r == 0) {
+            File f = destino;
+            new Thread(() -> {
+                try {
+                    java.awt.Desktop.getDesktop().open(f);
+                } catch (Exception ignorado) {
+                    // Sin programa asociado: el archivo queda guardado igual.
+                }
+            }, "abrir-excel").start();
+        }
+    }
+
+    /** Escribe el último resultado en {@code destino} (sin diálogos). */
+    void exportarA(File destino, List<String> interpretaciones) throws Exception {
+        String doc = SwingUtilities.getWindowAncestor(this) instanceof VentanaHerramientas v && v.getDocumento() != null
+                ? v.getDocumento().getName() : null;
+        ExportadorExcel.exportar(destino, herramienta, doc, ultimo, interpretaciones);
+    }
+
+    ExportadorExcel.Calculado getUltimo() {
+        return ultimo;
     }
 
     String getTextoResultado() {
-        return resumen.getText();
+        return textoResultado;
     }
 
     String getPestanaSeleccionada() {
@@ -384,6 +506,7 @@ class PanelFormula extends JPanel {
         private final Herramienta.Param p;
         private final JComboBox<Object> combo = new JComboBox<>();
         private final JPanel panel = new JPanel(new BorderLayout(6, 0));
+        private final JButton editar = new JButton("Editar");
 
         SelectorColumna(Herramienta.Param p) {
             this.p = p;
@@ -391,12 +514,20 @@ class PanelFormula extends JPanel {
             JButton nueva = new JButton("+ Nueva");
             nueva.setToolTipText("Crear una tabla nueva con estos datos");
             nueva.addActionListener(e -> crearColumna());
+            editar.setToolTipText("Editar los valores de la columna elegida (se guardan en su tabla)");
+            editar.addActionListener(e -> editarColumna());
+            combo.addActionListener(e -> editar.setEnabled(combo.getSelectedItem() instanceof ItemColumna));
+            JPanel botones = new JPanel(new java.awt.GridLayout(1, 2, 6, 0));
+            botones.setOpaque(false);
+            botones.add(editar);
+            botones.add(nueva);
             panel.setOpaque(false);
             panel.add(combo, BorderLayout.CENTER);
-            panel.add(nueva, BorderLayout.EAST);
+            panel.add(botones, BorderLayout.EAST);
             refrescar();
             ItemColumna pre = preseleccion();
             if (pre != null) combo.setSelectedItem(pre);
+            editar.setEnabled(combo.getSelectedItem() instanceof ItemColumna);
         }
 
         @Override
@@ -415,6 +546,7 @@ class PanelFormula extends JPanel {
                 ItemColumna nuevo = buscar(ic.tabla(), ic.columna());
                 if (nuevo != null) combo.setSelectedItem(nuevo);
             }
+            editar.setEnabled(combo.getSelectedItem() instanceof ItemColumna);
         }
 
         private ItemColumna buscar(String tabla, int col) {
@@ -436,19 +568,39 @@ class PanelFormula extends JPanel {
             return candidatas.size() == 1 ? candidatas.get(0) : null;
         }
 
+        private DialogoNuevaColumna.Clase clase() {
+            return switch (p.tipo()) {
+                case SERIE_TEXTO -> DialogoNuevaColumna.Clase.TEXTO;
+                case SERIE_PROB -> DialogoNuevaColumna.Clase.PROBABILIDAD;
+                default -> DialogoNuevaColumna.Clase.NUMERO;
+            };
+        }
+
+        /** Abre la columna elegida con sus valores; al aceptar, se guardan en su tabla (Menú Principal). */
+        void editarColumna() {
+            if (!(combo.getSelectedItem() instanceof ItemColumna elegida)) return;
+            ItemColumna c = buscar(elegida.tabla(), elegida.columna());
+            if (c == null) {
+                refrescar();
+                return;
+            }
+            DialogoNuevaColumna.Resultado r = new DialogoNuevaColumna(PanelFormula.this,
+                    "Editar «" + c.tabla() + " › " + c.encabezado() + "»", c.encabezado(), clase(), c.datos()).mostrar();
+            if (r == null) return;
+            variables.editarColumna(c.tabla(), c.columna(), c.conEncabezado(), r.nombre(), r.valores());
+            PanelFormula.this.refrescar();
+            ItemColumna nueva = buscar(c.tabla(), c.columna());
+            if (nueva != null) combo.setSelectedItem(nueva);
+        }
+
         private void crearColumna() {
-            JTextField nombre = new JTextField(p.etiqueta());
-            JTextArea datos = new JTextArea(5, 24);
-            datos.setLineWrap(true);
-            Object[] campos = {"Nombre de la columna:", nombre, "Valores (separados por coma, espacio o línea):", new JScrollPane(datos)};
-            int r = JOptionPane.showConfirmDialog(PanelFormula.this, campos, "Nueva tabla para «" + p.etiqueta() + "»",
-                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-            if (r != JOptionPane.OK_OPTION) return;
+            DialogoNuevaColumna.Clase clase = clase();
+            DialogoNuevaColumna.Resultado r = new DialogoNuevaColumna(PanelFormula.this,
+                    "Nueva tabla para «" + p.etiqueta() + "»", p.etiqueta(), clase).mostrar();
+            if (r == null) return;
             List<List<String>> filas = new ArrayList<>();
-            String encabezado = nombre.getText().isBlank() ? "Datos" : nombre.getText().trim();
-            filas.add(new ArrayList<>(List.of(encabezado)));
-            String separador = p.tipo() == Herramienta.Tipo.SERIE_TEXTO ? "[,;\\n]+" : "[,;\\t\\s\\n]+";
-            for (String v : datos.getText().trim().split(separador)) if (!v.isBlank()) filas.add(new ArrayList<>(List.of(v.trim())));
+            filas.add(new ArrayList<>(List.of(r.nombre())));
+            for (String v : r.valores()) filas.add(new ArrayList<>(List.of(v)));
             String tabla = variables.nombreTablaLibre();
             variables.agregarTabla(new ExtractorVariables.TablaVariable(tabla, filas));
             refrescar();
@@ -608,6 +760,10 @@ class PanelFormula extends JPanel {
             combo = new JComboBox<>(p.opciones().toArray(new String[0]));
         }
 
+        void alCambiar(Runnable r) {
+            combo.addActionListener(e -> r.run());
+        }
+
         @Override
         public JComponent componente() {
             return combo;
@@ -670,7 +826,8 @@ class PanelFormula extends JPanel {
     /**
      * Columna de una tabla. Si la primera fila no tiene números (y hay más filas) se toma como encabezado.
      */
-    record ItemColumna(String tabla, int columna, String encabezado, int cantidad, boolean numerica, List<String> datos) {
+    record ItemColumna(String tabla, int columna, String encabezado, int cantidad, boolean numerica, List<String> datos,
+            boolean conEncabezado) {
         @Override
         public String toString() {
             return tabla + " › " + encabezado + " (" + cantidad + (cantidad == 1 ? " dato)" : " datos)");
@@ -696,7 +853,7 @@ class PanelFormula extends JPanel {
                     datos.add(v);
                     if (LectorExcel.parsearNumero(v) == null) numerica = false;
                 }
-                res.add(new ItemColumna(t.nombre(), c, enc, datos.size(), numerica && !datos.isEmpty(), datos));
+                res.add(new ItemColumna(t.nombre(), c, enc, datos.size(), numerica && !datos.isEmpty(), datos, conEncabezado));
             }
         }
         return res;

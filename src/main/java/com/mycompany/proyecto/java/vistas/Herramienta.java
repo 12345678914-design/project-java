@@ -101,6 +101,17 @@ final class Herramienta {
     final String descripcion;
     final List<Param> params;
     final Calculo calculo;
+    /** Datos que solo se muestran (y se piden) con ciertas opciones de otro dato tipo OPCION. */
+    final java.util.Map<String, Condicion> condiciones = new java.util.HashMap<>();
+
+    record Condicion(String claveOpcion, java.util.Set<String> valores) {
+    }
+
+    /** El dato {@code clave} solo aparece cuando la opción {@code claveOpcion} vale alguno de {@code valores}. */
+    Herramienta mostrarSi(String clave, String claveOpcion, String... valores) {
+        condiciones.put(clave, new Condicion(claveOpcion, java.util.Set.of(valores)));
+        return this;
+    }
 
     Herramienta(String unidad, String nombre, String descripcion, List<Param> params, Calculo calculo) {
         this.unidad = unidad;
