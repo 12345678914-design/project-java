@@ -41,7 +41,7 @@ jobs:
           $comun = @('--input', 'entrada', '--main-jar', "Proyecto-Java-$version.jar",
                      '--main-class', 'com.mycompany.proyecto.java.ProyectoJava',
                      '--name', 'XProcess', '--app-version', $version,
-                     '--vendor', 'XProcess', '--description', 'Estadística a partir de documentos Word o PDF',
+                     '--vendor', 'XProcess', '--description', 'Estadística a partir de documentos Word, PDF o Excel',
                      '--dest', 'salida')
 
           # Versión portable: carpeta con XProcess.exe y Java incluido, comprimida en .zip
