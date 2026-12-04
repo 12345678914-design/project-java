@@ -37,6 +37,32 @@ public final class Tema4Combinatoria {
         return total;
     }
 
+    /**
+     * Principio de multiplicación CON repetición: r cifras (posiciones) y en cada una se puede
+     * usar cualquiera de los n elementos → n · n · … · n = n^r.
+     */
+    public static BigInteger principioMultiplicacionConRepeticion(int n, int r) {
+        validarCifras(n, r);
+        return BigInteger.valueOf(n).pow(r);
+    }
+
+    /**
+     * Principio de multiplicación SIN repetición: r cifras con n elementos sin repetir
+     * → n · (n − 1) · … · (n − r + 1) = n! / (n − r)!.
+     */
+    public static BigInteger principioMultiplicacionSinRepeticion(int n, int r) {
+        validarCifras(n, r);
+        if (r > n) {
+            throw new IllegalArgumentException("Sin repetición no se pueden ordenar " + r + " cifras con solo " + n + " elementos (r debe ser ≤ n).");
+        }
+        return permutaciones(n, r);
+    }
+
+    private static void validarCifras(int n, int r) {
+        if (n < 1) throw new IllegalArgumentException("Los elementos disponibles (n) deben ser ≥ 1.");
+        if (r < 1) throw new IllegalArgumentException("El número de cifras a ordenar (r) debe ser ≥ 1.");
+    }
+
     public static BigInteger factorial(int n) {
         if (n < 0) throw new IllegalArgumentException("n debe ser >= 0.");
         BigInteger res = BigInteger.ONE;

@@ -274,8 +274,34 @@ public final class LectorExcel {
             }
             return fmt.formatCellValue(cell).trim();
         } catch (Exception ex) {
-            return fmt.formatCellValue(cell).trim();
+            return valorGuardado(cell, fmt);
         }
+    }
+
+    /** Si POI no puede evaluar la fórmula (función no soportada), usa el resultado que guardó Excel. */
+    private static String valorGuardado(Cell cell, DataFormatter fmt) {
+        try {
+            if (cell.getCellType() == CellType.FORMULA) {
+                switch (cell.getCachedFormulaResultType()) {
+                    case NUMERIC -> {
+                        double num = cell.getNumericCellValue();
+                        return (Math.rint(num) == num) ? String.valueOf((long) num) : String.valueOf(num);
+                    }
+                    case STRING -> {
+                        return cell.getStringCellValue().trim();
+                    }
+                    case BOOLEAN -> {
+                        return String.valueOf(cell.getBooleanCellValue());
+                    }
+                    default -> {
+                        return "";
+                    }
+                }
+            }
+        } catch (Exception ignorado) {
+            // cae al formato de texto
+        }
+        return fmt.formatCellValue(cell).trim();
     }
 
     private static Double parsearBase(String limpio) {
