@@ -183,4 +183,8 @@ public class VentanaHerramientas extends JFrame {
     List<Herramienta> getHerramientas() {
         return herramientas;
     }
+
+    File getDocumento() {
+        return documento;
+    }
 }

@@ -9,6 +9,7 @@ import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,6 +50,9 @@ class PanelFormula extends JPanel {
     /** Texto original del resultado (no se muestra; la vista usa tablas). Sirve a las pruebas. */
     private String textoResultado = "";
     private final JSplitPane division;
+    /** Último cálculo correcto (lo que se exporta a Excel). */
+    private ExportadorExcel.Calculado ultimo;
+    private JButton exportar;
 
     PanelFormula(Herramienta herramienta, PanelVariables variables) {
         super(new BorderLayout());
@@ -151,10 +155,22 @@ class PanelFormula extends JPanel {
         calcular.setBackground(new Color(0x3B, 0x8E, 0x5A));
         calcular.setForeground(Color.WHITE);
         calcular.addActionListener(e -> calcular());
+        exportar = new JButton("Exportar a Excel");
+        exportar.setFont(exportar.getFont().deriveFont(Font.BOLD, 14f));
+        exportar.setBackground(new Color(0x21, 0x73, 0x46));
+        exportar.setForeground(Color.WHITE);
+        exportar.setToolTipText("Calcula primero; luego exporta los resultados a un archivo Excel");
+        exportar.setEnabled(false);
+        exportar.addActionListener(e -> exportarExcel());
+        JPanel botones = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+        botones.setOpaque(false);
+        botones.add(calcular);
+        botones.add(javax.swing.Box.createHorizontalStrut(10));
+        botones.add(exportar);
         g.gridy++;
         g.insets = new Insets(16, 0, 6, 0);
         g.fill = GridBagConstraints.NONE;
-        contenido.add(calcular, g);
+        contenido.add(botones, g);
 
         JLabel ayuda = new JLabel("<html>¿Falta un dato? Usa <b>+ Nueva</b> o créalo en <b>Menú Principal</b>.</html>");
         ayuda.setForeground(VentanaInicio.TEXTO_SUAVE);
@@ -215,6 +231,8 @@ class PanelFormula extends JPanel {
     void calcular() {
         while (pestanas.getTabCount() > 0) pestanas.removeTabAt(0);
         Map<String, Object> valores = new LinkedHashMap<>();
+        ultimo = null;
+        if (exportar != null) exportar.setEnabled(false);
         try {
             for (Herramienta.Param p : herramienta.params) {
                 valores.put(p.clave(), visible(p.clave()) ? selectores.get(p.clave()).resolver() : null);
@@ -223,10 +241,12 @@ class PanelFormula extends JPanel {
             List<TablaResultado.Fila> filas = new ArrayList<>(TablaResultado.convertir(s.texto()));
             filas.add(new TablaResultado.Fila("Datos usados", "", true));
             StringBuilder usados = new StringBuilder();
+            List<String[]> datos = new ArrayList<>();
             for (Herramienta.Param p : herramienta.params) {
                 if (!visible(p.clave())) continue;
                 String d = selectores.get(p.clave()).descripcion();
                 if (d.isBlank()) continue;
+                datos.add(new String[]{p.clave(), p.etiqueta(), d});
                 filas.add(new TablaResultado.Fila(p.etiqueta(), d, false));
                 usados.append("• ").append(p.etiqueta()).append(": ").append(d).append('\n');
             }
@@ -240,6 +260,8 @@ class PanelFormula extends JPanel {
                 pestanas.removeTabAt(1);
                 pestanas.insertTab(titulo, null, principal, null, 0);
             }
+            ultimo = new ExportadorExcel.Calculado(filas, s.pestanas(), datos, valores);
+            if (exportar != null) exportar.setEnabled(true);
         } catch (Exception ex) {
             String motivo = ex.getMessage() == null ? ex.toString() : ex.getMessage();
             textoResultado = "No se pudo calcular:\n" + motivo;
@@ -248,6 +270,59 @@ class PanelFormula extends JPanel {
                     new TablaResultado.Fila("Motivo", motivo, false)), true));
         }
         pestanas.setSelectedIndex(0);
+    }
+
+    /** Botón «Exportar a Excel»: pide interpretaciones, elige el archivo y lo escribe. */
+    void exportarExcel() {
+        if (ultimo == null) {
+            JOptionPane.showMessageDialog(this, "Primero pulsa Calcular.", "Exportar a Excel", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        List<String> interpretaciones = new DialogoInterpretacion(this, herramienta.nombre).mostrar();
+        if (interpretaciones == null) return;
+        File carpeta = new File(System.getProperty("user.home"), "Documentos");
+        if (!carpeta.isDirectory()) carpeta = new File(System.getProperty("user.home"));
+        javax.swing.JFileChooser fc = new javax.swing.JFileChooser(carpeta);
+        fc.setDialogTitle("Guardar resultados en Excel");
+        fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Libro de Excel (*.xlsx)", "xlsx"));
+        fc.setSelectedFile(new File(carpeta, ExportadorExcel.nombreHoja(herramienta.nombre).replace(' ', '_') + ".xlsx"));
+        if (fc.showSaveDialog(this) != javax.swing.JFileChooser.APPROVE_OPTION) return;
+        File destino = fc.getSelectedFile();
+        if (!destino.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx")) {
+            destino = new File(destino.getParentFile(), destino.getName() + ".xlsx");
+        }
+        if (destino.exists() && JOptionPane.showConfirmDialog(this, "«" + destino.getName() + "» ya existe. ¿Reemplazarlo?",
+                "Exportar a Excel", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) return;
+        try {
+            exportarA(destino, interpretaciones);
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "No se pudo exportar:\n" + ex.getMessage(), "Exportar a Excel", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        Object[] op = {"Abrir", "Cerrar"};
+        int r = JOptionPane.showOptionDialog(this, "Resultados exportados a:\n" + destino.getAbsolutePath(), "Exportar a Excel",
+                JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE, null, op, op[0]);
+        if (r == 0) {
+            File f = destino;
+            new Thread(() -> {
+                try {
+                    java.awt.Desktop.getDesktop().open(f);
+                } catch (Exception ignorado) {
+                    // Sin programa asociado: el archivo queda guardado igual.
+                }
+            }, "abrir-excel").start();
+        }
+    }
+
+    /** Escribe el último resultado en {@code destino} (sin diálogos). */
+    void exportarA(File destino, List<String> interpretaciones) throws Exception {
+        String doc = SwingUtilities.getWindowAncestor(this) instanceof VentanaHerramientas v && v.getDocumento() != null
+                ? v.getDocumento().getName() : null;
+        ExportadorExcel.exportar(destino, herramienta, doc, ultimo, interpretaciones);
+    }
+
+    ExportadorExcel.Calculado getUltimo() {
+        return ultimo;
     }
 
     String getTextoResultado() {

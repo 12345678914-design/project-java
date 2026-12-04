@@ -50,6 +50,7 @@ public final class LectorDocumento {
         if (n.endsWith(".docx")) return leerDocx(archivo);
         if (n.endsWith(".doc")) return leerDoc(archivo);
         if (n.endsWith(".pdf")) return leerPdf(archivo);
+        if (n.endsWith(".xlsx") || n.endsWith(".xls")) return leerExcel(archivo);
         throw new IllegalArgumentException("Formato no compatible: " + archivo.getName());
     }
 
@@ -188,6 +189,104 @@ public final class LectorDocumento {
     private static void cerrarParrafo(List<Bloque> bloques, StringBuilder sb) {
         agregarParrafo(bloques, sb.toString());
         sb.setLength(0);
+    }
+
+    /**
+     * Excel: cada hoja se divide en bloques de filas no vacías (separados por filas en blanco).
+     * <ul>
+     * <li>Bloques de filas «etiqueta | número | (descripción)» → una variable por fila: «etiqueta = número».</li>
+     * <li>Filas con un solo texto → párrafo (título, enunciado, interpretación).</li>
+     * <li>El resto → tabla (las fórmulas se evalúan).</li>
+     * </ul>
+     */
+    private static List<Bloque> leerExcel(File archivo) throws Exception {
+        List<Bloque> bloques = new ArrayList<>();
+        List<String> hojas = LectorExcel.listarHojas(archivo);
+        for (String hoja : hojas) {
+            List<List<String>> filas = new ArrayList<>();
+            for (List<String> f : LectorExcel.leerHoja(archivo, hoja)) {
+                List<String> limpia = new ArrayList<>();
+                for (String c : f) limpia.add(redondear(limpiar(c)));
+                filas.add(limpia);
+            }
+            if (filas.stream().allMatch(GenerarVacia::vacia)) continue;
+            if (hojas.size() > 1) agregarParrafo(bloques, "Hoja " + hoja);
+            List<List<String>> bloque = new ArrayList<>();
+            for (List<String> f : filas) {
+                if (GenerarVacia.vacia(f)) {
+                    procesarBloqueExcel(bloques, bloque);
+                    bloque = new ArrayList<>();
+                } else {
+                    bloque.add(f);
+                }
+            }
+            procesarBloqueExcel(bloques, bloque);
+        }
+        return bloques;
+    }
+
+    private static void procesarBloqueExcel(List<Bloque> bloques, List<List<String>> bloque) {
+        if (bloque.isEmpty()) return;
+        // Quita columnas vacías en todo el bloque.
+        int cols = bloque.stream().mapToInt(List::size).max().orElse(0);
+        List<Integer> usadas = new ArrayList<>();
+        for (int c = 0; c < cols; c++) {
+            final int cc = c;
+            if (bloque.stream().anyMatch(f -> cc < f.size() && !f.get(cc).isEmpty())) usadas.add(c);
+        }
+        List<List<String>> filas = new ArrayList<>();
+        for (List<String> f : bloque) {
+            List<String> r = new ArrayList<>();
+            for (int c : usadas) r.add(c < f.size() ? f.get(c) : "");
+            filas.add(r);
+        }
+        // Filas de un solo texto: párrafos.
+        if (filas.stream().allMatch(f -> f.stream().filter(c -> !c.isEmpty()).count() <= 1)) {
+            for (List<String> f : filas) for (String c : f) agregarParrafo(bloques, c);
+            return;
+        }
+        // Cuadro de datos «nombre | número | (descripción)»: cada fila con un nombre simple es una variable.
+        int inicio = filas.get(0).stream().noneMatch(c -> LectorExcel.parsearNumero(c) != null) ? 1 : 0;
+        int conPar = 0;
+        for (int i = inicio; i < filas.size(); i++) if (esParExcel(filas.get(i))) conPar++;
+        int resto = filas.size() - inicio;
+        // Solo si el encabezado lo marca como cuadro de datos (Dato | Valor…) o no hay encabezado y los nombres no se repiten;
+        // una serie «categoría | número» con encabezado propio queda como tabla (columnas).
+        boolean encabezadoDatos = inicio == 1 && filas.get(0).stream()
+                .anyMatch(c -> c.trim().toLowerCase(java.util.Locale.ROOT).matches("datos?|valor(es)?|variables?|par[aá]metros?"));
+        long nombres = filas.stream().skip(inicio).map(f -> f.get(0).toLowerCase(java.util.Locale.ROOT)).distinct().count();
+        boolean cuadroDatos = encabezadoDatos || (inicio == 0 && nombres == resto);
+        if (cuadroDatos && filas.get(0).size() <= 3 && resto > 0 && conPar * 2 >= resto) {
+            for (int i = inicio; i < filas.size(); i++) {
+                List<String> f = filas.get(i);
+                if (esParExcel(f)) {
+                    agregarParrafo(bloques, f.get(0) + " = " + f.get(1));
+                } else {
+                    agregarParrafo(bloques, String.join("  ·  ", f.stream().filter(c -> !c.isEmpty()).toList()));
+                }
+            }
+            return;
+        }
+        agregarTabla(bloques, filas);
+    }
+
+    /** «n | 8 | Total…»: un nombre simple (sin operadores) y un número. */
+    private static boolean esParExcel(List<String> f) {
+        return f.size() >= 2 && f.get(0).matches("[\\p{L}][\\p{L}\\p{N} _.]{0,40}")
+                && LectorExcel.parsearNumero(f.get(1)) != null;
+    }
+
+    /** Números con muchos decimales (resultado de fórmulas) se redondean a 10 decimales. */
+    private static String redondear(String s) {
+        if (!s.matches("-?\\d+\\.\\d{11,}(E-?\\d+)?")) return s;
+        return new java.math.BigDecimal(s).setScale(10, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+    }
+
+    /** Utilidad para saber si una fila está vacía. */
+    private static final class GenerarVacia {
+        static boolean vacia(List<String> f) {
+            return f.stream().allMatch(String::isEmpty);
+        }
     }
 
     private static void agregarParrafo(List<Bloque> bloques, String texto) {

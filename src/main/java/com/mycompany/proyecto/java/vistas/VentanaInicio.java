@@ -44,7 +44,7 @@ import javax.swing.WindowConstants;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
 /**
- * Pantalla de inicio de XProcess: zona para arrastrar y soltar un documento Word o PDF.
+ * Pantalla de inicio de XProcess: zona para arrastrar y soltar un documento Word, PDF o Excel.
  */
 public class VentanaInicio extends JFrame {
 
@@ -57,8 +57,9 @@ public class VentanaInicio extends JFrame {
     static final Color COLOR_ERROR = new Color(0xFF, 0x55, 0x55);
     static final Color WORD = new Color(0x41, 0x87, 0xF0);
     static final Color PDF = new Color(0xF4, 0x43, 0x36);
+    static final Color EXCEL = new Color(0x21, 0xA3, 0x66);
 
-    private static final String[] EXTENSIONES = {"docx", "doc", "pdf"};
+    private static final String[] EXTENSIONES = {"docx", "doc", "pdf", "xlsx", "xls"};
 
     private final ZonaArrastre zona = new ZonaArrastre();
 
@@ -241,14 +242,14 @@ public class VentanaInicio extends JFrame {
             Transferable t = e.getTransferable();
             if (!ofreceArchivos(t)) {
                 e.rejectDrag();
-                aplicarEstado(Estado.NO_VALIDO, "Eso no es un archivo", "Arrastra un documento Word o PDF");
+                aplicarEstado(Estado.NO_VALIDO, "Eso no es un archivo", "Arrastra un documento Word, PDF o Excel");
                 return;
             }
             try {
                 List<File> archivos = archivosDe(t);
                 if (!archivos.isEmpty() && archivos.stream().noneMatch(VentanaInicio::esDocumentoValido)) {
                     e.rejectDrag();
-                    aplicarEstado(Estado.NO_VALIDO, "Formato no compatible", "Solo se aceptan archivos .docx, .doc o .pdf");
+                    aplicarEstado(Estado.NO_VALIDO, "Formato no compatible", "Solo se aceptan archivos .docx, .doc, .pdf, .xlsx o .xls");
                     return;
                 }
             } catch (Exception ignored) {
@@ -266,7 +267,7 @@ public class VentanaInicio extends JFrame {
                     return;
                 }
             }
-            mostrarNoValido("Solo se aceptan archivos .docx, .doc o .pdf");
+            mostrarNoValido("Solo se aceptan archivos .docx, .doc, .pdf, .xlsx o .xls");
         }
 
         private void mostrarNoValido(String detalle) {
@@ -280,8 +281,8 @@ public class VentanaInicio extends JFrame {
 
         private void abrirSelector() {
             JFileChooser fc = new JFileChooser();
-            fc.setDialogTitle("Selecciona tu documento Word o PDF");
-            fc.setFileFilter(new FileNameExtensionFilter("Documentos Word o PDF (*.docx, *.doc, *.pdf)", EXTENSIONES));
+            fc.setDialogTitle("Selecciona tu documento Word, PDF o Excel");
+            fc.setFileFilter(new FileNameExtensionFilter("Documentos Word, PDF o Excel (*.docx, *.doc, *.pdf, *.xlsx, *.xls)", EXTENSIONES));
             if (fc.showOpenDialog(VentanaInicio.this) == JFileChooser.APPROVE_OPTION) {
                 recibirArchivos(List.of(fc.getSelectedFile()));
             }
@@ -304,9 +305,9 @@ public class VentanaInicio extends JFrame {
                     icono.configurar(IconoDocumento.Modo.SUBIR, BORDE_REPOSO, ACENTO, null);
                     lblTitulo.setText("Bienvenido a XProcess");
                     lblTitulo.setForeground(TEXTO);
-                    lblSubtitulo.setText("Jala tu documento Word o PDF para empezar");
+                    lblSubtitulo.setText("Jala tu documento Word, PDF o Excel para empezar");
                     lblSubtitulo.setForeground(TEXTO);
-                    lblAyuda.setText("o haz clic aquí para buscarlo  ·  .docx  ·  .doc  ·  .pdf");
+                    lblAyuda.setText("o haz clic aquí para buscarlo  ·  .docx  ·  .doc  ·  .pdf  ·  .xlsx  ·  .xls");
                 }
                 case ARRASTRANDO -> {
                     icono.configurar(IconoDocumento.Modo.SUBIR, ACENTO, ACENTO, null);
@@ -322,17 +323,19 @@ public class VentanaInicio extends JFrame {
                     lblTitulo.setForeground(COLOR_ERROR);
                     lblSubtitulo.setText(detalle);
                     lblSubtitulo.setForeground(TEXTO);
-                    lblAyuda.setText("Prueba con un documento Word o PDF");
+                    lblAyuda.setText("Prueba con un documento Word, PDF o Excel");
                 }
                 case CARGADO -> {
-                    boolean esPdf = "pdf".equals(extension(documento));
-                    Color marca = esPdf ? PDF : WORD;
-                    icono.configurar(IconoDocumento.Modo.LISTO, marca, EXITO, esPdf ? "PDF" : "W");
+                    String ext = extension(documento);
+                    boolean esPdf = "pdf".equals(ext);
+                    boolean esExcel = ext.startsWith("xls");
+                    Color marca = esPdf ? PDF : esExcel ? EXCEL : WORD;
+                    icono.configurar(IconoDocumento.Modo.LISTO, marca, EXITO, esPdf ? "PDF" : esExcel ? "X" : "W");
                     lblTitulo.setText("Documento listo");
                     lblTitulo.setForeground(EXITO);
                     lblSubtitulo.setText(documento.getName());
                     lblSubtitulo.setForeground(TEXTO);
-                    lblAyuda.setText((esPdf ? "PDF" : "Word") + "  ·  " + tamanoLegible(documento.length())
+                    lblAyuda.setText((esPdf ? "PDF" : esExcel ? "Excel" : "Word") + "  ·  " + tamanoLegible(documento.length())
                             + "  ·  puedes soltar otro para reemplazarlo");
                 }
             }
